@@ -564,6 +564,10 @@ func (s *stubURLRepository) FindByUserID(userID string) ([]model.URLModel, error
 	return nil, s.err
 }
 
+func (s *stubURLRepository) DeleteAll(shortURLs []string, userID string) error {
+	return s.err
+}
+
 func TestShortenerGetUserURLs(t *testing.T) {
 	storage := inmemory.NewURLInMemoryStorage()
 	id, err := storage.Save("https://practicum.yandex.ru/", "test-user")

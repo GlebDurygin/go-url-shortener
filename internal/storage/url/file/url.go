@@ -137,6 +137,46 @@ func (m *URLFileStorage) FindByUserID(userID string) ([]model.URLModel, error) {
 	return urls, nil
 }
 
+func (m *URLFileStorage) DeleteAll(shortURLs []string, userID string) error {
+	if userID == "" || len(shortURLs) == 0 {
+		return nil
+	}
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
+	records := make([]urlEntity, 0, len(shortURLs))
+	for _, id := range shortURLs {
+		record, ok := m.urls[id]
+		if !ok || record.UserID != userID || record.Deleted {
+			continue
+		}
+
+		records = append(records, urlEntity{
+			UUID:        rand.Text(),
+			ShortURL:    record.ShortURL,
+			OriginalURL: record.OriginalURL,
+			UserID:      record.UserID,
+			Deleted:     true,
+		})
+	}
+
+	if len(records) == 0 {
+		return nil
+	}
+
+	if err := m.persist(records); err != nil {
+		return err
+	}
+
+	for _, record := range records {
+		result := m.urls[record.ShortURL]
+		result.Deleted = true
+		m.urls[record.ShortURL] = result
+	}
+
+	return nil
+}
+
 func (m *URLFileStorage) persist(records []urlEntity) error {
 	f, err := os.OpenFile(m.filePath, os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {

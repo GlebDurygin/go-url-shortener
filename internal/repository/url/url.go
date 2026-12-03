@@ -18,4 +18,6 @@ type URLRepository interface {
 	SaveAll(urls []string, userID string) ([]string, error)
 
 	FindByUserID(userID string) ([]model.URLModel, error)
+
+	DeleteAll(shortURLs []string, userID string) error
 }

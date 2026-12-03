@@ -76,3 +76,24 @@ func (m *URLInMemoryStorage) FindByUserID(userID string) ([]model.URLModel, erro
 	}
 	return urls, nil
 }
+
+func (m *URLInMemoryStorage) DeleteAll(shortURLs []string, userID string) error {
+	if userID == "" || len(shortURLs) == 0 {
+		return nil
+	}
+
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
+	for _, id := range shortURLs {
+		record, ok := m.urls[id]
+		if !ok || record.UserID != userID {
+			continue
+		}
+
+		record.Deleted = true
+		m.urls[id] = record
+	}
+
+	return nil
+}

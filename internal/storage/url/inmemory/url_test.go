@@ -103,3 +103,22 @@ func TestURLInMemoryStorageConcurrentSave(t *testing.T) {
 
 	assert.Len(t, storage.urls, 60)
 }
+
+func TestURLInMemoryStorageDeleteAll(t *testing.T) {
+	storage := NewURLInMemoryStorage()
+	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	require.NoError(t, err)
+	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	require.NoError(t, err)
+
+	err = storage.DeleteAll([]string{id, otherID}, "user")
+
+	require.NoError(t, err)
+	actual, err := storage.FindByID(id)
+	require.NoError(t, err)
+	assert.True(t, actual.Deleted)
+
+	actual, err = storage.FindByID(otherID)
+	require.NoError(t, err)
+	assert.False(t, actual.Deleted)
+}

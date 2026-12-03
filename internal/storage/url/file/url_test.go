@@ -175,3 +175,24 @@ func TestURLFileStorageSaveBatchError(t *testing.T) {
 	assert.Empty(t, ids)
 	assert.Empty(t, storage.urls)
 }
+
+func TestURLFileStorageDeleteAll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "urls.json")
+	storage, err := NewURLFileStorage(path)
+	require.NoError(t, err)
+	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	require.NoError(t, err)
+	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	require.NoError(t, err)
+
+	err = storage.DeleteAll([]string{id, otherID}, "user")
+
+	require.NoError(t, err)
+	actual, err := storage.FindByID(id)
+	require.NoError(t, err)
+	assert.True(t, actual.Deleted)
+
+	actual, err = storage.FindByID(otherID)
+	require.NoError(t, err)
+	assert.False(t, actual.Deleted)
+}

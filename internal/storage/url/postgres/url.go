@@ -101,6 +101,21 @@ func (s *URLPostgresStorage) FindByUserID(userID string) ([]model.URLModel, erro
 	return urls, nil
 }
 
+func (s *URLPostgresStorage) DeleteAll(shortURLs []string, userID string) error {
+	if userID == "" || len(shortURLs) == 0 {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := s.database.ExecContext(ctx, "UPDATE urls SET deleted = TRUE WHERE short_url = ANY($1) AND user_id = $2 AND deleted = FALSE", shortURLs, userID)
+	if err != nil {
+		return fmt.Errorf("delete URL batch: %w", err)
+	}
+	return nil
+}
+
 func (s *URLPostgresStorage) saveURL(ctx context.Context, queryRow queryRowContext, originalURL, userID string) (string, error) {
 	var id string
 	var conflictedOriginalURL bool

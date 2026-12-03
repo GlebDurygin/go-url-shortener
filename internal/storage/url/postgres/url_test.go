@@ -108,6 +108,26 @@ func TestPostgresStorageSaveBatchRollback(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestPostgresStorageDeleteAll(t *testing.T) {
+	database := setupTestDatabase(t)
+	storage := NewURLPostgresStorage(database)
+
+	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	require.NoError(t, err)
+	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	require.NoError(t, err)
+
+	err = storage.DeleteAll([]string{id, otherID}, "user")
+
+	require.NoError(t, err)
+	actual, err := storage.FindByID(id)
+	require.NoError(t, err)
+	assert.True(t, actual.Deleted)
+	actual, err = storage.FindByID(otherID)
+	require.NoError(t, err)
+	assert.False(t, actual.Deleted)
+}
+
 func setupTestDatabase(t *testing.T) *sql.DB {
 	t.Helper()
 
