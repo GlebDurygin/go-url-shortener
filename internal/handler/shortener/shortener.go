@@ -111,6 +111,11 @@ func (s *Shortener) RedirectToOriginalURL(c *gin.Context) {
 		return
 	}
 
+	if result.Deleted {
+		c.Status(http.StatusGone)
+		return
+	}
+
 	c.Header("Location", result.OriginalURL)
 	c.Status(http.StatusTemporaryRedirect)
 }

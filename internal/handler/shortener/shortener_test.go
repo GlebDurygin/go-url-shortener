@@ -368,6 +368,11 @@ func TestShortenerRedirectToOriginalURL(t *testing.T) {
 			requestParams{id: "known_id"},
 			expected{statusCode: http.StatusTemporaryRedirect, locationHeader: "https://practicum.yandex.ru/"},
 		},
+		{
+			"deleted id",
+			requestParams{id: "deleted_id"},
+			expected{statusCode: http.StatusGone},
+		},
 	}
 
 	for _, test := range tests {
@@ -415,8 +420,8 @@ func (s *stubURLRepository) Save(string, string) (string, error) {
 }
 
 func (s *stubURLRepository) FindByID(id string) (model.URLModel, error) {
-	if id == "known_id" {
-		return model.URLModel{ShortURL: id, OriginalURL: "https://practicum.yandex.ru/"}, s.err
+	if id == "known_id" || id == "deleted_id" {
+		return model.URLModel{ShortURL: id, OriginalURL: "https://practicum.yandex.ru/", Deleted: id == "deleted_id"}, s.err
 	}
 	return model.URLModel{}, model.ErrNotFound
 }

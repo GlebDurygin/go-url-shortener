@@ -34,7 +34,18 @@ func (s *URLService) SaveAll(urls []string, userID string) ([]string, error) {
 }
 
 func (s *URLService) FindByUserID(userID string) ([]model.URLModel, error) {
-	return s.repository.FindByUserID(userID)
+	urls, err := s.repository.FindByUserID(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	activeURLs := make([]model.URLModel, 0, len(urls))
+	for _, url := range urls {
+		if !url.Deleted {
+			activeURLs = append(activeURLs, url)
+		}
+	}
+	return activeURLs, nil
 }
 
 func (s *URLService) DeleteAll(shortURLs []string, userID string) {

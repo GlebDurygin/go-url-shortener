@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,10 @@ func TestURLServiceDeleteAll(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			repository := &stubURLRepository{URLInMemoryStorage: inmemory.NewURLInMemoryStorage(), err: test.deleteError}
+			repository := &stubURLRepository{
+				URLInMemoryStorage: inmemory.NewURLInMemoryStorage(),
+				err:                test.deleteError,
+			}
 			service := NewURLService(repository)
 
 			err := service.deleteAll(test.shortURLs, "user")
@@ -46,6 +50,28 @@ func TestURLServiceDeleteAll(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestURLServiceFindByUserID(t *testing.T) {
+	storage := inmemory.NewURLInMemoryStorage()
+	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	require.NoError(t, err)
+
+	deletedID, err := storage.Save("https://practicum.yandex.ru/go/", "user")
+	require.NoError(t, err)
+	require.NoError(t, storage.DeleteAll([]string{deletedID}, "user"))
+	service := NewURLService(storage)
+
+	actual, err := service.FindByUserID("user")
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.URLModel{
+		{
+			ShortURL:    id,
+			OriginalURL: "https://practicum.yandex.ru/",
+			UserID:      "user",
+		},
+	}, actual)
 }
 
 type stubURLRepository struct {
