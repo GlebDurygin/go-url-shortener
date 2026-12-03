@@ -11,9 +11,11 @@ import (
 
 	"github.com/GlebDurygin/go-url-shortener/internal/handler/healthcheck"
 	"github.com/GlebDurygin/go-url-shortener/internal/handler/shortener"
+	"github.com/GlebDurygin/go-url-shortener/internal/middleware/auth"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/compress"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/logger"
 	"github.com/GlebDurygin/go-url-shortener/internal/repository/url"
+	service "github.com/GlebDurygin/go-url-shortener/internal/service/url"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/file"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/postgres"
@@ -58,8 +60,10 @@ func run() error {
 
 	engine := gin.New()
 	engine.Use(logger.RequestLogger())
+	engine.Use(auth.Authenticate(cfg.AuthSecret))
 	engine.Use(compress.Gzip())
-	shortenerHandler := shortener.NewShortener(cfg.BaseURL, urlStorage)
+	urlService := service.NewURLService(urlStorage)
+	shortenerHandler := shortener.NewShortener(cfg.BaseURL, urlService)
 	router.RegisterRoutes(engine, shortenerHandler, healthcheck.NewHealthCheck(database))
 
 	err = http.ListenAndServe(cfg.ServerAddress, engine)

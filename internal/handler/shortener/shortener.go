@@ -1,27 +1,30 @@
 package shortener
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 
 	dto "github.com/GlebDurygin/go-url-shortener/internal/dto/url"
-	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
+	"github.com/GlebDurygin/go-url-shortener/internal/middleware/auth"
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
+	service "github.com/GlebDurygin/go-url-shortener/internal/service/url"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/mailru/easyjson"
 )
 
 type Shortener struct {
-	repository repository.URLRepository
-	baseURL    string
+	service *service.URLService
+	baseURL string
 }
 
-func NewShortener(baseURL string, repository repository.URLRepository) *Shortener {
+func NewShortener(baseURL string, urlService *service.URLService) *Shortener {
 	return &Shortener{
-		repository: repository,
-		baseURL:    baseURL,
+		service: urlService,
+		baseURL: baseURL,
 	}
 }
 
@@ -32,8 +35,8 @@ func (s *Shortener) CreateShortenURL(c *gin.Context) {
 		return
 	}
 
-	id, err := s.repository.Save(body)
-	if errors.Is(err, repository.ErrConflict) {
+	id, err := s.service.Save(body, c.GetString(auth.UserIDKey))
+	if errors.Is(err, model.ErrConflict) {
 		c.Data(http.StatusConflict, "text/plain", []byte(s.baseURL+"/"+id))
 		return
 	} else if err != nil {
@@ -51,8 +54,8 @@ func (s *Shortener) CreateShortenURLJson(c *gin.Context) {
 		return
 	}
 
-	id, err := s.repository.Save(body)
-	if errors.Is(err, repository.ErrConflict) {
+	id, err := s.service.Save(body, c.GetString(auth.UserIDKey))
+	if errors.Is(err, model.ErrConflict) {
 		s.writeJSON(c, http.StatusConflict, dto.CreateURLResponse{Result: s.baseURL + "/" + id})
 		return
 	} else if err != nil {
@@ -74,8 +77,8 @@ func (s *Shortener) CreateShortenURLBatch(c *gin.Context) {
 	for i, item := range request {
 		urls[i] = item.OriginalURL
 	}
-	ids, err := s.repository.SaveAll(urls)
-	if err != nil && !errors.Is(err, repository.ErrConflict) {
+	ids, err := s.service.SaveAll(urls, c.GetString(auth.UserIDKey))
+	if err != nil && !errors.Is(err, model.ErrConflict) {
 		c.String(http.StatusInternalServerError, "%s", err.Error())
 		return
 	}
@@ -97,14 +100,69 @@ func (s *Shortener) RedirectToOriginalURL(c *gin.Context) {
 		return
 	}
 
-	originalURL, ok := s.repository.FindByID(id)
-	if !ok {
+	result, err := s.service.FindByID(id)
+	if errors.Is(err, model.ErrNotFound) {
 		c.String(http.StatusBadRequest, "unknown id")
 		return
 	}
 
-	c.Header("Location", originalURL)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "%s", err.Error())
+		return
+	}
+
+	if result.Deleted {
+		c.Status(http.StatusGone)
+		return
+	}
+
+	c.Header("Location", result.OriginalURL)
 	c.Status(http.StatusTemporaryRedirect)
+}
+
+func (s *Shortener) GetUserURLs(c *gin.Context) {
+	userID := c.GetString(auth.UserIDKey)
+	if userID == "" {
+		c.Status(http.StatusUnauthorized)
+		return
+	}
+
+	urls, err := s.service.FindByUserID(userID)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "%s", err.Error())
+		return
+	}
+
+	if len(urls) == 0 {
+		c.Status(http.StatusNoContent)
+		return
+	}
+
+	response := make(dto.GetUserURLsResponse, 0, len(urls))
+	for _, url := range urls {
+		response = append(response, dto.GetUserURLResponse{
+			ShortURL:    s.baseURL + "/" + url.ShortURL,
+			OriginalURL: url.OriginalURL,
+		})
+	}
+	s.writeJSON(c, http.StatusOK, response)
+}
+
+func (s *Shortener) DeleteUserURLs(c *gin.Context) {
+	userID := c.GetString(auth.UserIDKey)
+	if userID == "" {
+		c.Status(http.StatusUnauthorized)
+		return
+	}
+
+	shortURLs, err := s.validateDeleteURLs(c)
+	if err != nil {
+		c.String(http.StatusBadRequest, "%s", err.Error())
+		return
+	}
+
+	s.service.DeleteAll(shortURLs, userID)
+	c.Status(http.StatusAccepted)
 }
 
 func (s *Shortener) validateURL(c *gin.Context) (string, error) {
@@ -172,4 +230,27 @@ func (s *Shortener) writeJSON(c *gin.Context, status int, response easyjson.Mars
 		return
 	}
 	c.Data(status, "application/json", body)
+}
+
+func (s *Shortener) validateDeleteURLs(c *gin.Context) ([]string, error) {
+	body, err := s.readBody(c, "application/json")
+	if err != nil {
+		return nil, err
+	}
+
+	var shortURLs []string
+	if err := json.Unmarshal(body, &shortURLs); err != nil {
+		return nil, err
+	}
+
+	if len(shortURLs) == 0 {
+		return nil, errors.New("empty batch")
+	}
+
+	for _, shortURL := range shortURLs {
+		if strings.TrimSpace(shortURL) == "" {
+			return nil, errors.New("empty URL")
+		}
+	}
+	return shortURLs, nil
 }

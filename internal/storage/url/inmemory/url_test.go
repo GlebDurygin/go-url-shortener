@@ -4,6 +4,7 @@ import (
 	"sync"
 	"testing"
 
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -12,20 +13,26 @@ func TestURLInMemoryStorageSaveAndFindById(t *testing.T) {
 	storage := NewURLInMemoryStorage()
 	url := "https://practicum.yandex.ru/"
 
-	id, err := storage.Save(url)
+	id, err := storage.Save(url, "user")
 	require.NoError(t, err)
-	actual, ok := storage.FindByID(id)
+	actual, err := storage.FindByID(id)
 
-	require.True(t, ok)
-	assert.Equal(t, url, actual)
+	require.NoError(t, err)
+	assert.Equal(t, url, actual.OriginalURL)
+	assert.Equal(t, id, actual.ShortURL)
+	assert.Equal(t, "user", actual.UserID)
+	assert.False(t, actual.Deleted)
+	urls, err := storage.FindByUserID("user")
+	require.NoError(t, err)
+	assert.Equal(t, []model.URLModel{{ShortURL: id, OriginalURL: url, UserID: "user"}}, urls)
 }
 
 func TestURLInMemoryStorageFindById(t *testing.T) {
 	storage := NewURLInMemoryStorage()
 
-	actual, ok := storage.FindByID("unknown_id")
+	actual, err := storage.FindByID("unknown_id")
 
-	require.False(t, ok)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	assert.Empty(t, actual)
 }
 
@@ -42,25 +49,25 @@ func TestURLInMemoryStorageBatchSaveAndFindById(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			storage := NewURLInMemoryStorage()
-			existingID, err := storage.Save("https://existing.example")
+			existingID, err := storage.Save("https://practicum.yandex.ru/existing/", "user")
 			require.NoError(t, err)
 
-			ids, err := storage.SaveAll(test.urls)
+			ids, err := storage.SaveAll(test.urls, "user")
 
 			require.NoError(t, err)
 			require.Len(t, ids, len(test.urls))
 
-			actual, ok := storage.FindByID(existingID)
-			require.True(t, ok)
-			assert.Equal(t, "https://existing.example", actual)
+			actual, err := storage.FindByID(existingID)
+			require.NoError(t, err)
+			assert.Equal(t, "https://practicum.yandex.ru/existing/", actual.OriginalURL)
 			seen := make(map[string]bool)
 			for i, id := range ids {
 				assert.NotEmpty(t, id)
 				assert.False(t, seen[id])
 				seen[id] = true
-				actual, ok := storage.FindByID(id)
-				require.True(t, ok)
-				assert.Equal(t, test.urls[i], actual)
+				actual, err := storage.FindByID(id)
+				require.NoError(t, err)
+				assert.Equal(t, test.urls[i], actual.OriginalURL)
 			}
 		})
 	}
@@ -71,21 +78,46 @@ func TestURLInMemoryStorageConcurrentSave(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Go(func() {
-			id, err := storage.Save("https://practicum.yandex.ru/")
+			id, err := storage.Save("https://practicum.yandex.ru/", "user")
 			assert.NoError(t, err)
-			actual, ok := storage.FindByID(id)
-			assert.True(t, ok)
-			assert.Equal(t, "https://practicum.yandex.ru/", actual)
-			ids, err := storage.SaveAll([]string{"https://practicum.yandex.ru/go/", "https://practicum.yandex.ru/java/"})
+			actual, err := storage.FindByID(id)
+			assert.NoError(t, err)
+			assert.Equal(t, "https://practicum.yandex.ru/", actual.OriginalURL)
+			ids, err := storage.SaveAll([]string{
+				"https://practicum.yandex.ru/go/",
+				"https://practicum.yandex.ru/backend/",
+			}, "user")
 			assert.NoError(t, err)
 			for i, id := range ids {
-				actual, ok := storage.FindByID(id)
-				assert.True(t, ok)
-				assert.Equal(t, []string{"https://practicum.yandex.ru/go/", "https://practicum.yandex.ru/java/"}[i], actual)
+				actual, err := storage.FindByID(id)
+				assert.NoError(t, err)
+				assert.Equal(t, []string{
+					"https://practicum.yandex.ru/go/",
+					"https://practicum.yandex.ru/backend/",
+				}[i], actual.OriginalURL)
 			}
 		})
 	}
 	wg.Wait()
 
 	assert.Len(t, storage.urls, 60)
+}
+
+func TestURLInMemoryStorageDeleteAll(t *testing.T) {
+	storage := NewURLInMemoryStorage()
+	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	require.NoError(t, err)
+	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	require.NoError(t, err)
+
+	err = storage.DeleteAll([]string{id, otherID}, "user")
+
+	require.NoError(t, err)
+	actual, err := storage.FindByID(id)
+	require.NoError(t, err)
+	assert.True(t, actual.Deleted)
+
+	actual, err = storage.FindByID(otherID)
+	require.NoError(t, err)
+	assert.False(t, actual.Deleted)
 }

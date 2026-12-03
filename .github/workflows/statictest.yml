@@ -14,19 +14,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v2
 
-      - name: Download statictest binary
-        uses: robinraju/release-downloader@v1.8
-        with:
-          repository: Yandex-Practicum/go-autotests
-          latest: true
-          fileName: statictest
-          out-file-path: .tools
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup autotest binary
+      - name: Build autotest tools from GitLab
+        env:
+          AUTOTESTS_REVISION: d86292699fa07e38702a019a53d6921a6985c4de
         run: |
-          chmod -R +x $GITHUB_WORKSPACE/.tools/statictest
-          mv $GITHUB_WORKSPACE/.tools/statictest /usr/local/bin/statictest
+          autotests_dir="$(mktemp -d)"
+          git -C "$autotests_dir" init
+          git -C "$autotests_dir" remote add origin https://practicum.gitlab.yandexcloud.net/Yandex-Practicum/go-autotests.git
+          git -C "$autotests_dir" fetch --depth 1 origin "$AUTOTESTS_REVISION"
+          git -C "$autotests_dir" checkout --detach FETCH_HEAD
+          cd "$autotests_dir"
+          go build -buildvcs=false -o /usr/local/bin/statictest ./cmd/statictest
 
       - name: Run statictest
         run: |
