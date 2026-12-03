@@ -7,7 +7,6 @@ import (
 	"time"
 
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
-	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 	"github.com/GlebDurygin/go-url-shortener/migrations"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/assert"
@@ -44,7 +43,7 @@ func TestPostgresStorageSaveExistingURL(t *testing.T) {
 	require.NoError(t, err)
 
 	id, err := storage.Save(url, "user")
-	require.ErrorIs(t, err, repository.ErrConflict)
+	require.ErrorIs(t, err, model.ErrConflict)
 	assert.Equal(t, existingID, id)
 
 	actual, err := storage.FindByID(id)
@@ -91,7 +90,7 @@ func TestPostgresStorageSaveBatchExistingURL(t *testing.T) {
 	urls := []string{url}
 	ids, err := storage.SaveAll(urls, "user")
 
-	require.ErrorIs(t, err, repository.ErrConflict)
+	require.ErrorIs(t, err, model.ErrConflict)
 	require.Contains(t, ids, existingID)
 }
 

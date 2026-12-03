@@ -12,6 +12,7 @@ type ShortenerHandler interface {
 	RedirectToOriginalURL(*gin.Context)
 	CreateShortenURLBatch(*gin.Context)
 	GetUserURLs(*gin.Context)
+	DeleteUserURLs(*gin.Context)
 }
 
 type HealthCheckHandler interface {
@@ -23,6 +24,7 @@ func RegisterRoutes(engine *gin.Engine, shortenerHandler ShortenerHandler, healt
 	engine.POST("/api/shorten", shortenerHandler.CreateShortenURLJson)
 	engine.POST("/api/shorten/batch", shortenerHandler.CreateShortenURLBatch)
 	engine.GET("/api/user/urls", shortenerHandler.GetUserURLs)
+	engine.DELETE("/api/user/urls", shortenerHandler.DeleteUserURLs)
 	engine.GET("/:id", shortenerHandler.RedirectToOriginalURL)
 
 	engine.GET("/ping", healthCheckHandler.Ping)

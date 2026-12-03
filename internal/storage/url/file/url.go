@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
-	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 )
 
 type URLFileStorage struct {
@@ -79,7 +78,7 @@ func (m *URLFileStorage) FindByID(id string) (model.URLModel, error) {
 
 	result, ok := m.urls[id]
 	if !ok {
-		return model.URLModel{}, repository.ErrNotFound
+		return model.URLModel{}, model.ErrNotFound
 	}
 	return result, nil
 }

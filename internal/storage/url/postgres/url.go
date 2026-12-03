@@ -9,7 +9,6 @@ import (
 	"time"
 
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
-	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 )
 
 type queryRowContext func(context.Context, string, ...any) *sql.Row
@@ -35,7 +34,7 @@ func (s *URLPostgresStorage) FindByID(id string) (model.URLModel, error) {
 	var result model.URLModel
 	err := s.database.QueryRowContext(ctx, "SELECT short_url, original_url, COALESCE(user_id, ''), deleted FROM urls WHERE short_url = $1", id).Scan(&result.ShortURL, &result.OriginalURL, &result.UserID, &result.Deleted)
 	if errors.Is(err, sql.ErrNoRows) {
-		return model.URLModel{}, repository.ErrNotFound
+		return model.URLModel{}, model.ErrNotFound
 	}
 	if err != nil {
 		return model.URLModel{}, fmt.Errorf("find URL by ID: %w", err)
@@ -61,7 +60,7 @@ func (s *URLPostgresStorage) SaveAll(urls []string, userID string) ([]string, er
 	for _, originalURL := range urls {
 		id, err := s.saveURL(ctx, tx.QueryRowContext, originalURL, userID)
 		if err != nil {
-			if errors.Is(err, repository.ErrConflict) {
+			if errors.Is(err, model.ErrConflict) {
 				batchError = errors.Join(batchError, err)
 			} else {
 				return nil, fmt.Errorf("save URL batch: %w", err)
@@ -132,7 +131,7 @@ func (s *URLPostgresStorage) saveURL(ctx context.Context, queryRow queryRowConte
 	}
 
 	if conflictedOriginalURL {
-		return id, repository.ErrConflict
+		return id, model.ErrConflict
 	}
 	return id, nil
 }

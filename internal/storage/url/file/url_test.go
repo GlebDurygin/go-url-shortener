@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
-	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,7 +43,7 @@ func TestURLFileStorageFindById(t *testing.T) {
 
 	actual, err := storage.FindByID("unknown_id")
 
-	require.ErrorIs(t, err, repository.ErrNotFound)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	assert.Empty(t, actual)
 }
 

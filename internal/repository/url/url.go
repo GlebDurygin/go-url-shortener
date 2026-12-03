@@ -1,14 +1,6 @@
 package url
 
-import (
-	"errors"
-
-	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
-)
-
-var ErrNotFound = errors.New("URL not found")
-
-var ErrConflict = errors.New("original URL already exists")
+import model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 
 type URLRepository interface {
 	Save(url, userID string) (string, error)
