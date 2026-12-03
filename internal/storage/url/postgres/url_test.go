@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 	"github.com/GlebDurygin/go-url-shortener/migrations"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -23,12 +24,15 @@ func TestPostgresStorageSaveAndFindById(t *testing.T) {
 	id, err := storage.Save(url, "user")
 	require.NoError(t, err)
 
-	actual, ok := storage.FindByID(id)
-	require.True(t, ok)
-	assert.Equal(t, url, actual)
+	actual, err := storage.FindByID(id)
+	require.NoError(t, err)
+	assert.Equal(t, url, actual.OriginalURL)
+	assert.Equal(t, id, actual.ShortURL)
+	assert.Equal(t, "user", actual.UserID)
+	assert.False(t, actual.Deleted)
 	urls, err := storage.FindByUserID("user")
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{id: url}, urls)
+	assert.Equal(t, []model.URLModel{{ShortURL: id, OriginalURL: url, UserID: "user"}}, urls)
 }
 
 func TestPostgresStorageSaveExistingURL(t *testing.T) {
@@ -43,9 +47,12 @@ func TestPostgresStorageSaveExistingURL(t *testing.T) {
 	require.ErrorIs(t, err, repository.ErrConflict)
 	assert.Equal(t, existingID, id)
 
-	actual, ok := storage.FindByID(id)
-	require.True(t, ok)
-	assert.Equal(t, url, actual)
+	actual, err := storage.FindByID(id)
+	require.NoError(t, err)
+	assert.Equal(t, url, actual.OriginalURL)
+	assert.Equal(t, id, actual.ShortURL)
+	assert.Equal(t, "user", actual.UserID)
+	assert.False(t, actual.Deleted)
 }
 
 func TestPostgresStorageSaveBatch(t *testing.T) {
@@ -65,9 +72,9 @@ func TestPostgresStorageSaveBatch(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, ids, len(test.urls))
 			for i, id := range ids {
-				actual, ok := storage.FindByID(id)
-				require.True(t, ok)
-				assert.Equal(t, test.urls[i], actual)
+				actual, err := storage.FindByID(id)
+				require.NoError(t, err)
+				assert.Equal(t, test.urls[i], actual.OriginalURL)
 			}
 		})
 	}

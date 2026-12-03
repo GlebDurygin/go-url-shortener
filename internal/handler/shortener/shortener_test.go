@@ -14,6 +14,7 @@ import (
 	"github.com/GlebDurygin/go-url-shortener/internal/handler/healthcheck"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/auth"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/compress"
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 	"github.com/GlebDurygin/go-url-shortener/internal/router"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
@@ -413,11 +414,11 @@ func (s *stubURLRepository) Save(string, string) (string, error) {
 	return "known_id", s.err
 }
 
-func (s *stubURLRepository) FindByID(id string) (string, bool) {
+func (s *stubURLRepository) FindByID(id string) (model.URLModel, error) {
 	if id == "known_id" {
-		return "https://practicum.yandex.ru/", true
+		return model.URLModel{ShortURL: id, OriginalURL: "https://practicum.yandex.ru/"}, s.err
 	}
-	return "", false
+	return model.URLModel{}, repository.ErrNotFound
 }
 
 func (s *stubURLRepository) SaveAll(urls []string, userID string) ([]string, error) {
@@ -559,7 +560,7 @@ func TestShortenerCreateShortenURLBatch(t *testing.T) {
 	}
 }
 
-func (s *stubURLRepository) FindByUserID(userID string) (map[string]string, error) {
+func (s *stubURLRepository) FindByUserID(userID string) ([]model.URLModel, error) {
 	return nil, s.err
 }
 
@@ -615,4 +616,15 @@ func TestShortenerGetUserURLs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestShortenerRedirectRepositoryError(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: "known_id"}}
+	s := NewShortener("http://localhost:8080", &stubURLRepository{err: errors.New("storage unavailable")})
+	s.RedirectToOriginalURL(c)
+	c.Writer.WriteHeaderNow()
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Empty(t, w.Header().Get("Location"))
 }

@@ -3,16 +3,19 @@ package inmemory
 import (
 	"crypto/rand"
 	"sync"
+
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
+	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 )
 
 type URLInMemoryStorage struct {
 	mutex sync.RWMutex
-	urls  map[string]string
+	urls  map[string]model.URLModel
 	users map[string]string
 }
 
 func NewURLInMemoryStorage() *URLInMemoryStorage {
-	return &URLInMemoryStorage{urls: make(map[string]string), users: make(map[string]string)}
+	return &URLInMemoryStorage{urls: make(map[string]model.URLModel), users: make(map[string]string)}
 }
 
 func (m *URLInMemoryStorage) Save(originalURL, userID string) (string, error) {
@@ -24,18 +27,21 @@ func (m *URLInMemoryStorage) Save(originalURL, userID string) (string, error) {
 		if _, ok := m.urls[id]; ok {
 			continue
 		}
-		m.urls[id] = originalURL
+		m.urls[id] = model.URLModel{ShortURL: id, OriginalURL: originalURL, UserID: userID}
 		m.users[id] = userID
 		return id, nil
 	}
 }
 
-func (m *URLInMemoryStorage) FindByID(id string) (string, bool) {
+func (m *URLInMemoryStorage) FindByID(id string) (model.URLModel, error) {
 	m.mutex.RLock()
 	defer m.mutex.RUnlock()
 
-	originalURL, ok := m.urls[id]
-	return originalURL, ok
+	result, ok := m.urls[id]
+	if !ok {
+		return model.URLModel{}, repository.ErrNotFound
+	}
+	return result, nil
 }
 
 func (m *URLInMemoryStorage) SaveAll(urls []string, userID string) ([]string, error) {
@@ -49,7 +55,7 @@ func (m *URLInMemoryStorage) SaveAll(urls []string, userID string) ([]string, er
 			if _, exists := m.urls[id]; exists {
 				continue
 			}
-			m.urls[id] = originalURL
+			m.urls[id] = model.URLModel{ShortURL: id, OriginalURL: originalURL, UserID: userID}
 			m.users[id] = userID
 			ids = append(ids, id)
 			break
@@ -58,14 +64,14 @@ func (m *URLInMemoryStorage) SaveAll(urls []string, userID string) ([]string, er
 	return ids, nil
 }
 
-func (m *URLInMemoryStorage) FindByUserID(userID string) (map[string]string, error) {
+func (m *URLInMemoryStorage) FindByUserID(userID string) ([]model.URLModel, error) {
 	m.mutex.RLock()
 	defer m.mutex.RUnlock()
 
-	urls := make(map[string]string)
+	urls := make([]model.URLModel, 0)
 	for id, owner := range m.users {
 		if userID != "" && owner == userID {
-			urls[id] = m.urls[id]
+			urls = append(urls, m.urls[id])
 		}
 	}
 	return urls, nil

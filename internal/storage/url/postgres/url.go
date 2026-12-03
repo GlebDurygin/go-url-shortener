@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 )
 
@@ -27,13 +28,19 @@ func (s *URLPostgresStorage) Save(originalURL, userID string) (string, error) {
 	return s.saveURL(ctx, s.database.QueryRowContext, originalURL, userID)
 }
 
-func (s *URLPostgresStorage) FindByID(id string) (string, bool) {
+func (s *URLPostgresStorage) FindByID(id string) (model.URLModel, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	var originalURL string
-	err := s.database.QueryRowContext(ctx, "SELECT original_url FROM urls WHERE short_url = $1", id).Scan(&originalURL)
-	return originalURL, err == nil
+	var result model.URLModel
+	err := s.database.QueryRowContext(ctx, "SELECT short_url, original_url, COALESCE(user_id, ''), deleted FROM urls WHERE short_url = $1", id).Scan(&result.ShortURL, &result.OriginalURL, &result.UserID, &result.Deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.URLModel{}, repository.ErrNotFound
+	}
+	if err != nil {
+		return model.URLModel{}, fmt.Errorf("find URL by ID: %w", err)
+	}
+	return result, nil
 }
 
 func (s *URLPostgresStorage) SaveAll(urls []string, userID string) ([]string, error) {
@@ -70,23 +77,23 @@ func (s *URLPostgresStorage) SaveAll(urls []string, userID string) ([]string, er
 	return ids, batchError
 }
 
-func (s *URLPostgresStorage) FindByUserID(userID string) (map[string]string, error) {
+func (s *URLPostgresStorage) FindByUserID(userID string) ([]model.URLModel, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	rows, err := s.database.QueryContext(ctx, "SELECT short_url, original_url FROM urls WHERE user_id = $1 AND user_id <> ''", userID)
+	rows, err := s.database.QueryContext(ctx, "SELECT short_url, original_url, user_id, deleted FROM urls WHERE user_id = $1 AND user_id <> ''", userID)
 	if err != nil {
 		return nil, fmt.Errorf("find user URLs: %w", err)
 	}
 	defer rows.Close()
 
-	urls := make(map[string]string)
+	urls := make([]model.URLModel, 0)
 	for rows.Next() {
-		var id, originalURL string
-		if err := rows.Scan(&id, &originalURL); err != nil {
+		var result model.URLModel
+		if err := rows.Scan(&result.ShortURL, &result.OriginalURL, &result.UserID, &result.Deleted); err != nil {
 			return nil, fmt.Errorf("scan user URL: %w", err)
 		}
-		urls[id] = originalURL
+		urls = append(urls, result)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read user URLs: %w", err)

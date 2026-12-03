@@ -98,13 +98,18 @@ func (s *Shortener) RedirectToOriginalURL(c *gin.Context) {
 		return
 	}
 
-	originalURL, ok := s.repository.FindByID(id)
-	if !ok {
+	result, err := s.repository.FindByID(id)
+	if errors.Is(err, repository.ErrNotFound) {
 		c.String(http.StatusBadRequest, "unknown id")
 		return
 	}
 
-	c.Header("Location", originalURL)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "%s", err.Error())
+		return
+	}
+
+	c.Header("Location", result.OriginalURL)
 	c.Status(http.StatusTemporaryRedirect)
 }
 
@@ -127,8 +132,8 @@ func (s *Shortener) GetUserURLs(c *gin.Context) {
 	}
 
 	response := make(dto.GetUserURLsResponse, 0, len(urls))
-	for id, originalURL := range urls {
-		response = append(response, dto.GetUserURLResponse{ShortURL: s.baseURL + "/" + id, OriginalURL: originalURL})
+	for _, url := range urls {
+		response = append(response, dto.GetUserURLResponse{ShortURL: s.baseURL + "/" + url.ShortURL, OriginalURL: url.OriginalURL})
 	}
 	s.writeJSON(c, http.StatusOK, response)
 }
