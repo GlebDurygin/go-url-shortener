@@ -21,14 +21,14 @@ func NewURLPostgresStorage(database *sql.DB) *URLPostgresStorage {
 	return &URLPostgresStorage{database: database}
 }
 
-func (s *URLPostgresStorage) Save(originalURL, userID string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *URLPostgresStorage) Save(ctx context.Context, originalURL, userID string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return s.saveURL(ctx, s.database.QueryRowContext, originalURL, userID)
 }
 
-func (s *URLPostgresStorage) FindByID(id string) (model.URLModel, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *URLPostgresStorage) FindByID(ctx context.Context, id string) (model.URLModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	var result model.URLModel
@@ -42,12 +42,12 @@ func (s *URLPostgresStorage) FindByID(id string) (model.URLModel, error) {
 	return result, nil
 }
 
-func (s *URLPostgresStorage) SaveAll(urls []string, userID string) ([]string, error) {
+func (s *URLPostgresStorage) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
 	ids := make([]string, 0, len(urls))
 	if len(urls) == 0 {
 		return ids, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -76,8 +76,8 @@ func (s *URLPostgresStorage) SaveAll(urls []string, userID string) ([]string, er
 	return ids, batchError
 }
 
-func (s *URLPostgresStorage) FindByUserID(userID string) ([]model.URLModel, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *URLPostgresStorage) FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	rows, err := s.database.QueryContext(ctx, "SELECT short_url, original_url, user_id, deleted FROM urls WHERE user_id = $1 AND user_id <> ''", userID)
@@ -100,12 +100,12 @@ func (s *URLPostgresStorage) FindByUserID(userID string) ([]model.URLModel, erro
 	return urls, nil
 }
 
-func (s *URLPostgresStorage) DeleteAll(shortURLs []string, userID string) error {
+func (s *URLPostgresStorage) DeleteAll(ctx context.Context, shortURLs []string, userID string) error {
 	if userID == "" || len(shortURLs) == 0 {
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	_, err := s.database.ExecContext(ctx, "UPDATE urls SET deleted = TRUE WHERE short_url = ANY($1) AND user_id = $2 AND deleted = FALSE", shortURLs, userID)

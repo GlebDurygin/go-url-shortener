@@ -13,16 +13,16 @@ func TestURLInMemoryStorageSaveAndFindById(t *testing.T) {
 	storage := NewURLInMemoryStorage()
 	url := "https://practicum.yandex.ru/"
 
-	id, err := storage.Save(url, "user")
+	id, err := storage.Save(t.Context(), url, "user")
 	require.NoError(t, err)
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 
 	require.NoError(t, err)
 	assert.Equal(t, url, actual.OriginalURL)
 	assert.Equal(t, id, actual.ShortURL)
 	assert.Equal(t, "user", actual.UserID)
 	assert.False(t, actual.Deleted)
-	urls, err := storage.FindByUserID("user")
+	urls, err := storage.FindByUserID(t.Context(), "user")
 	require.NoError(t, err)
 	assert.Equal(t, []model.URLModel{{ShortURL: id, OriginalURL: url, UserID: "user"}}, urls)
 }
@@ -30,7 +30,7 @@ func TestURLInMemoryStorageSaveAndFindById(t *testing.T) {
 func TestURLInMemoryStorageFindById(t *testing.T) {
 	storage := NewURLInMemoryStorage()
 
-	actual, err := storage.FindByID("unknown_id")
+	actual, err := storage.FindByID(t.Context(), "unknown_id")
 
 	require.ErrorIs(t, err, model.ErrNotFound)
 	assert.Empty(t, actual)
@@ -49,15 +49,15 @@ func TestURLInMemoryStorageBatchSaveAndFindById(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			storage := NewURLInMemoryStorage()
-			existingID, err := storage.Save("https://practicum.yandex.ru/existing/", "user")
+			existingID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/existing/", "user")
 			require.NoError(t, err)
 
-			ids, err := storage.SaveAll(test.urls, "user")
+			ids, err := storage.SaveAll(t.Context(), test.urls, "user")
 
 			require.NoError(t, err)
 			require.Len(t, ids, len(test.urls))
 
-			actual, err := storage.FindByID(existingID)
+			actual, err := storage.FindByID(t.Context(), existingID)
 			require.NoError(t, err)
 			assert.Equal(t, "https://practicum.yandex.ru/existing/", actual.OriginalURL)
 			seen := make(map[string]bool)
@@ -65,7 +65,7 @@ func TestURLInMemoryStorageBatchSaveAndFindById(t *testing.T) {
 				assert.NotEmpty(t, id)
 				assert.False(t, seen[id])
 				seen[id] = true
-				actual, err := storage.FindByID(id)
+				actual, err := storage.FindByID(t.Context(), id)
 				require.NoError(t, err)
 				assert.Equal(t, test.urls[i], actual.OriginalURL)
 			}
@@ -78,18 +78,18 @@ func TestURLInMemoryStorageConcurrentSave(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Go(func() {
-			id, err := storage.Save("https://practicum.yandex.ru/", "user")
+			id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 			assert.NoError(t, err)
-			actual, err := storage.FindByID(id)
+			actual, err := storage.FindByID(t.Context(), id)
 			assert.NoError(t, err)
 			assert.Equal(t, "https://practicum.yandex.ru/", actual.OriginalURL)
-			ids, err := storage.SaveAll([]string{
+			ids, err := storage.SaveAll(t.Context(), []string{
 				"https://practicum.yandex.ru/go/",
 				"https://practicum.yandex.ru/backend/",
 			}, "user")
 			assert.NoError(t, err)
 			for i, id := range ids {
-				actual, err := storage.FindByID(id)
+				actual, err := storage.FindByID(t.Context(), id)
 				assert.NoError(t, err)
 				assert.Equal(t, []string{
 					"https://practicum.yandex.ru/go/",
@@ -105,19 +105,19 @@ func TestURLInMemoryStorageConcurrentSave(t *testing.T) {
 
 func TestURLInMemoryStorageDeleteAll(t *testing.T) {
 	storage := NewURLInMemoryStorage()
-	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 	require.NoError(t, err)
-	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	otherID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/go/", "other-user")
 	require.NoError(t, err)
 
-	err = storage.DeleteAll([]string{id, otherID}, "user")
+	err = storage.DeleteAll(t.Context(), []string{id, otherID}, "user")
 
 	require.NoError(t, err)
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 	require.NoError(t, err)
 	assert.True(t, actual.Deleted)
 
-	actual, err = storage.FindByID(otherID)
+	actual, err = storage.FindByID(t.Context(), otherID)
 	require.NoError(t, err)
 	assert.False(t, actual.Deleted)
 }

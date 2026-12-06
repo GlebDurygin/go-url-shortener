@@ -1,9 +1,11 @@
 package url
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
@@ -42,7 +44,7 @@ func TestURLServiceDeleteAll(t *testing.T) {
 			}
 			service := NewURLService(repository, zap.NewNop())
 
-			err := service.deleteAll(test.shortURLs, "user")
+			err := service.deleteAll(t.Context(), test.shortURLs, "user")
 
 			require.ErrorIs(t, err, test.deleteError)
 			assert.ElementsMatch(t, test.expectedBatch, repository.batches)
@@ -55,15 +57,15 @@ func TestURLServiceDeleteAll(t *testing.T) {
 
 func TestURLServiceFindByUserID(t *testing.T) {
 	storage := inmemory.NewURLInMemoryStorage()
-	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 	require.NoError(t, err)
 
-	deletedID, err := storage.Save("https://practicum.yandex.ru/go/", "user")
+	deletedID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/go/", "user")
 	require.NoError(t, err)
-	require.NoError(t, storage.DeleteAll([]string{deletedID}, "user"))
+	require.NoError(t, storage.DeleteAll(t.Context(), []string{deletedID}, "user"))
 	service := NewURLService(storage, zap.NewNop())
 
-	actual, err := service.FindByUserID("user")
+	actual, err := service.FindByUserID(t.Context(), "user")
 
 	require.NoError(t, err)
 	assert.Equal(t, []model.URLModel{
@@ -83,11 +85,46 @@ type stubURLRepository struct {
 	err     error
 }
 
-func (s *stubURLRepository) DeleteAll(shortURLs []string, userID string) error {
+func (s *stubURLRepository) DeleteAll(ctx context.Context, shortURLs []string, userID string) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	s.batches = append(s.batches, shortURLs)
 	s.userIDs = append(s.userIDs, userID)
 	return s.err
+}
+
+func TestURLServiceDeleteAllSurvivesRequestCancellation(t *testing.T) {
+	type contextKey struct{}
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), contextKey{}, "request-value"))
+	defer cancel()
+	repository := &deletionContextRepository{contexts: make(chan context.Context, 1), release: make(chan struct{})}
+	t.Cleanup(func() { close(repository.release) })
+	service := NewURLService(repository, zap.NewNop())
+	service.DeleteAll(ctx, []string{"id"}, "user")
+	cancel()
+
+	select {
+	case deletionContext := <-repository.contexts:
+		require.NoError(t, deletionContext.Err())
+		require.Equal(t, "request-value", deletionContext.Value(contextKey{}))
+		deadline, ok := deletionContext.Deadline()
+		require.True(t, ok)
+		require.Positive(t, time.Until(deadline))
+		require.LessOrEqual(t, time.Until(deadline), 5*time.Second)
+	case <-time.After(time.Second):
+		t.Fatal("deletion did not reach repository")
+	}
+}
+
+type deletionContextRepository struct {
+	*inmemory.URLInMemoryStorage
+	contexts chan context.Context
+	release  chan struct{}
+}
+
+func (s *deletionContextRepository) DeleteAll(ctx context.Context, _ []string, _ string) error {
+	s.contexts <- ctx
+	<-s.release
+	return ctx.Err()
 }

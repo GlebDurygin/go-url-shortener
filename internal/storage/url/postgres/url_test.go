@@ -20,16 +20,16 @@ func TestPostgresStorageSaveAndFindById(t *testing.T) {
 	storage := NewURLPostgresStorage(db)
 
 	url := "https://practicum.yandex.ru/"
-	id, err := storage.Save(url, "user")
+	id, err := storage.Save(t.Context(), url, "user")
 	require.NoError(t, err)
 
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 	require.NoError(t, err)
 	assert.Equal(t, url, actual.OriginalURL)
 	assert.Equal(t, id, actual.ShortURL)
 	assert.Equal(t, "user", actual.UserID)
 	assert.False(t, actual.Deleted)
-	urls, err := storage.FindByUserID("user")
+	urls, err := storage.FindByUserID(t.Context(), "user")
 	require.NoError(t, err)
 	assert.Equal(t, []model.URLModel{{ShortURL: id, OriginalURL: url, UserID: "user"}}, urls)
 }
@@ -39,14 +39,14 @@ func TestPostgresStorageSaveExistingURL(t *testing.T) {
 	storage := NewURLPostgresStorage(db)
 
 	url := "https://practicum.yandex.ru/"
-	existingID, err := storage.Save(url, "user")
+	existingID, err := storage.Save(t.Context(), url, "user")
 	require.NoError(t, err)
 
-	id, err := storage.Save(url, "user")
+	id, err := storage.Save(t.Context(), url, "user")
 	require.ErrorIs(t, err, model.ErrConflict)
 	assert.Equal(t, existingID, id)
 
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 	require.NoError(t, err)
 	assert.Equal(t, url, actual.OriginalURL)
 	assert.Equal(t, id, actual.ShortURL)
@@ -66,12 +66,12 @@ func TestPostgresStorageSaveBatch(t *testing.T) {
 	storage := NewURLPostgresStorage(database)
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			ids, err := storage.SaveAll(test.urls, "user")
+			ids, err := storage.SaveAll(t.Context(), test.urls, "user")
 
 			require.NoError(t, err)
 			require.Len(t, ids, len(test.urls))
 			for i, id := range ids {
-				actual, err := storage.FindByID(id)
+				actual, err := storage.FindByID(t.Context(), id)
 				require.NoError(t, err)
 				assert.Equal(t, test.urls[i], actual.OriginalURL)
 			}
@@ -84,11 +84,11 @@ func TestPostgresStorageSaveBatchExistingURL(t *testing.T) {
 	storage := NewURLPostgresStorage(database)
 
 	url := "https://practicum.yandex.ru/"
-	existingID, err := storage.Save(url, "user")
+	existingID, err := storage.Save(t.Context(), url, "user")
 	require.NoError(t, err)
 
 	urls := []string{url}
-	ids, err := storage.SaveAll(urls, "user")
+	ids, err := storage.SaveAll(t.Context(), urls, "user")
 
 	require.ErrorIs(t, err, model.ErrConflict)
 	require.Contains(t, ids, existingID)
@@ -98,7 +98,7 @@ func TestPostgresStorageSaveBatchRollback(t *testing.T) {
 	database := setupTestDatabase(t)
 	storage := NewURLPostgresStorage(database)
 
-	ids, err := storage.SaveAll([]string{"https://practicum.yandex.ru/", "invalid\x00URL"}, "user")
+	ids, err := storage.SaveAll(t.Context(), []string{"https://practicum.yandex.ru/", "invalid\x00URL"}, "user")
 
 	require.Error(t, err)
 	assert.Empty(t, ids)
@@ -111,20 +111,55 @@ func TestPostgresStorageDeleteAll(t *testing.T) {
 	database := setupTestDatabase(t)
 	storage := NewURLPostgresStorage(database)
 
-	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 	require.NoError(t, err)
-	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	otherID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/go/", "other-user")
 	require.NoError(t, err)
 
-	err = storage.DeleteAll([]string{id, otherID}, "user")
+	err = storage.DeleteAll(t.Context(), []string{id, otherID}, "user")
 
 	require.NoError(t, err)
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 	require.NoError(t, err)
 	assert.True(t, actual.Deleted)
-	actual, err = storage.FindByID(otherID)
+	actual, err = storage.FindByID(t.Context(), otherID)
 	require.NoError(t, err)
 	assert.False(t, actual.Deleted)
+}
+
+func TestPostgresStorageCanceledContext(t *testing.T) {
+	db, err := sql.Open("pgx", "host=127.0.0.1 port=1 user=test dbname=test sslmode=disable")
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+	storage := NewURLPostgresStorage(db)
+
+	operations := []struct {
+		name string
+		call func(context.Context) error
+	}{
+		{"save", func(ctx context.Context) error {
+			_, err := storage.Save(ctx, "https://example.com", "user")
+			return err
+		}},
+		{"find", func(ctx context.Context) error { _, err := storage.FindByID(ctx, "id"); return err }},
+		{"save batch", func(ctx context.Context) error {
+			_, err := storage.SaveAll(ctx, []string{"https://example.com"}, "user")
+			return err
+		}},
+		{"find user URLs", func(ctx context.Context) error { _, err := storage.FindByUserID(ctx, "user"); return err }},
+		{"delete", func(ctx context.Context) error { return storage.DeleteAll(ctx, []string{"id"}, "user") }},
+	}
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			require.ErrorIs(t, operation.call(ctx), context.Canceled)
+
+			ctx, cancel = context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+			defer cancel()
+			require.ErrorIs(t, operation.call(ctx), context.DeadlineExceeded)
+		})
+	}
 }
 
 func setupTestDatabase(t *testing.T) *sql.DB {

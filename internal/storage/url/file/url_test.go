@@ -18,9 +18,9 @@ func TestURLFileStorageSaveAndFindById(t *testing.T) {
 	require.FileExists(t, path)
 	url := "https://practicum.yandex.ru/"
 
-	id, err := storage.Save(url, "user")
+	id, err := storage.Save(t.Context(), url, "user")
 	require.NoError(t, err)
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 
 	require.NoError(t, err)
 	assert.Equal(t, url, actual.OriginalURL)
@@ -30,7 +30,7 @@ func TestURLFileStorageSaveAndFindById(t *testing.T) {
 	storage, err = NewURLFileStorage(path)
 	require.NoError(t, err)
 
-	urls, err := storage.FindByUserID("user")
+	urls, err := storage.FindByUserID(t.Context(), "user")
 	require.NoError(t, err)
 	assert.Equal(t, []model.URLModel{{ShortURL: id, OriginalURL: url, UserID: "user"}}, urls)
 }
@@ -41,7 +41,7 @@ func TestURLFileStorageFindById(t *testing.T) {
 	storage, err := NewURLFileStorage(path)
 	require.NoError(t, err)
 
-	actual, err := storage.FindByID("unknown_id")
+	actual, err := storage.FindByID(t.Context(), "unknown_id")
 
 	require.ErrorIs(t, err, model.ErrNotFound)
 	assert.Empty(t, actual)
@@ -55,7 +55,7 @@ func TestURLFileStorageFindByIdUsesMemory(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, []byte("invalid"), 0600))
 
-	actual, err := storage.FindByID("known_id")
+	actual, err := storage.FindByID(t.Context(), "known_id")
 
 	require.NoError(t, err)
 	assert.Equal(t, "https://practicum.yandex.ru/", actual.OriginalURL)
@@ -71,7 +71,7 @@ func TestURLFileStorageSaveError(t *testing.T) {
 	require.NoError(t, os.Rename(path, path+".backup"))
 	require.NoError(t, os.Mkdir(path, 0700))
 
-	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 
 	require.Error(t, err)
 	assert.Empty(t, id)
@@ -103,16 +103,16 @@ func TestURLFileStorageBatchSaveAndFindById(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "urls.json")
 			storage, err := NewURLFileStorage(path)
 			require.NoError(t, err)
-			existingID, err := storage.Save("https://practicum.yandex.ru/existing/", "user")
+			existingID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/existing/", "user")
 			require.NoError(t, err)
 
-			ids, err := storage.SaveAll(test.urls, "user")
+			ids, err := storage.SaveAll(t.Context(), test.urls, "user")
 
 			require.NoError(t, err)
 			require.Len(t, ids, len(test.urls))
 			storage, err = NewURLFileStorage(path)
 			require.NoError(t, err)
-			actual, err := storage.FindByID(existingID)
+			actual, err := storage.FindByID(t.Context(), existingID)
 			require.NoError(t, err)
 			assert.Equal(t, "https://practicum.yandex.ru/existing/", actual.OriginalURL)
 			seen := make(map[string]bool)
@@ -120,7 +120,7 @@ func TestURLFileStorageBatchSaveAndFindById(t *testing.T) {
 				assert.NotEmpty(t, id)
 				assert.False(t, seen[id])
 				seen[id] = true
-				actual, err := storage.FindByID(id)
+				actual, err := storage.FindByID(t.Context(), id)
 				require.NoError(t, err)
 				assert.Equal(t, test.urls[i], actual.OriginalURL)
 			}
@@ -135,18 +135,18 @@ func TestURLFileStorageConcurrentSave(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Go(func() {
-			id, err := storage.Save("https://practicum.yandex.ru/", "user")
+			id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 			assert.NoError(t, err)
-			actual, err := storage.FindByID(id)
+			actual, err := storage.FindByID(t.Context(), id)
 			assert.NoError(t, err)
 			assert.Equal(t, "https://practicum.yandex.ru/", actual.OriginalURL)
-			ids, err := storage.SaveAll([]string{
+			ids, err := storage.SaveAll(t.Context(), []string{
 				"https://practicum.yandex.ru/go/",
 				"https://practicum.yandex.ru/backend/",
 			}, "user")
 			assert.NoError(t, err)
 			for i, id := range ids {
-				actual, err := storage.FindByID(id)
+				actual, err := storage.FindByID(t.Context(), id)
 				assert.NoError(t, err)
 				assert.Equal(t, []string{
 					"https://practicum.yandex.ru/go/",
@@ -168,7 +168,7 @@ func TestURLFileStorageSaveBatchError(t *testing.T) {
 	require.NoError(t, os.Rename(path, path+".backup"))
 	require.NoError(t, os.Mkdir(path, 0700))
 
-	ids, err := storage.SaveAll([]string{"https://practicum.yandex.ru/", "https://practicum.yandex.ru/go/"}, "user")
+	ids, err := storage.SaveAll(t.Context(), []string{"https://practicum.yandex.ru/", "https://practicum.yandex.ru/go/"}, "user")
 
 	require.Error(t, err)
 	assert.Empty(t, ids)
@@ -179,19 +179,19 @@ func TestURLFileStorageDeleteAll(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "urls.json")
 	storage, err := NewURLFileStorage(path)
 	require.NoError(t, err)
-	id, err := storage.Save("https://practicum.yandex.ru/", "user")
+	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 	require.NoError(t, err)
-	otherID, err := storage.Save("https://practicum.yandex.ru/go/", "other-user")
+	otherID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/go/", "other-user")
 	require.NoError(t, err)
 
-	err = storage.DeleteAll([]string{id, otherID}, "user")
+	err = storage.DeleteAll(t.Context(), []string{id, otherID}, "user")
 
 	require.NoError(t, err)
-	actual, err := storage.FindByID(id)
+	actual, err := storage.FindByID(t.Context(), id)
 	require.NoError(t, err)
 	assert.True(t, actual.Deleted)
 
-	actual, err = storage.FindByID(otherID)
+	actual, err = storage.FindByID(t.Context(), otherID)
 	require.NoError(t, err)
 	assert.False(t, actual.Deleted)
 }

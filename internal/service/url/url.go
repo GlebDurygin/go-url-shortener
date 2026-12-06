@@ -1,9 +1,11 @@
 package url
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
@@ -13,11 +15,11 @@ import (
 const deleteBatchSize = 10
 
 type URLService interface {
-	Save(url, userID string) (string, error)
-	FindByID(id string) (model.URLModel, error)
-	SaveAll(urls []string, userID string) ([]string, error)
-	FindByUserID(userID string) ([]model.URLModel, error)
-	DeleteAll(shortURLs []string, userID string)
+	Save(ctx context.Context, url, userID string) (string, error)
+	FindByID(ctx context.Context, id string) (model.URLModel, error)
+	SaveAll(ctx context.Context, urls []string, userID string) ([]string, error)
+	FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
+	DeleteAll(ctx context.Context, shortURLs []string, userID string)
 }
 
 type URLServiceImpl struct {
@@ -29,20 +31,20 @@ func NewURLService(repository repository.URLRepository, logger *zap.Logger) *URL
 	return &URLServiceImpl{repository: repository, logger: logger}
 }
 
-func (s *URLServiceImpl) Save(url, userID string) (string, error) {
-	return s.repository.Save(url, userID)
+func (s *URLServiceImpl) Save(ctx context.Context, url, userID string) (string, error) {
+	return s.repository.Save(ctx, url, userID)
 }
 
-func (s *URLServiceImpl) FindByID(id string) (model.URLModel, error) {
-	return s.repository.FindByID(id)
+func (s *URLServiceImpl) FindByID(ctx context.Context, id string) (model.URLModel, error) {
+	return s.repository.FindByID(ctx, id)
 }
 
-func (s *URLServiceImpl) SaveAll(urls []string, userID string) ([]string, error) {
-	return s.repository.SaveAll(urls, userID)
+func (s *URLServiceImpl) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
+	return s.repository.SaveAll(ctx, urls, userID)
 }
 
-func (s *URLServiceImpl) FindByUserID(userID string) ([]model.URLModel, error) {
-	urls, err := s.repository.FindByUserID(userID)
+func (s *URLServiceImpl) FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
+	urls, err := s.repository.FindByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -56,17 +58,20 @@ func (s *URLServiceImpl) FindByUserID(userID string) ([]model.URLModel, error) {
 	return activeURLs, nil
 }
 
-func (s *URLServiceImpl) DeleteAll(shortURLs []string, userID string) {
+func (s *URLServiceImpl) DeleteAll(ctx context.Context, shortURLs []string, userID string) {
 	shortURLs = slices.Clone(shortURLs)
+	ctx = context.WithoutCancel(ctx)
 
 	go func() {
-		if err := s.deleteAll(shortURLs, userID); err != nil {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := s.deleteAll(ctx, shortURLs, userID); err != nil {
 			s.logger.Error("delete user short URLs", zap.Error(err))
 		}
 	}()
 }
 
-func (s *URLServiceImpl) deleteAll(shortURLs []string, userID string) error {
+func (s *URLServiceImpl) deleteAll(ctx context.Context, shortURLs []string, userID string) error {
 	uniqueURLs := shortURLs[:0]
 	uniqueURLSet := make(map[string]struct{}, len(shortURLs))
 	for _, shortURL := range shortURLs {
@@ -77,15 +82,15 @@ func (s *URLServiceImpl) deleteAll(shortURLs []string, userID string) error {
 		uniqueURLs = append(uniqueURLs, shortURL)
 	}
 
-	return s.deleteBatches(uniqueURLs, userID)
+	return s.deleteBatches(ctx, uniqueURLs, userID)
 }
 
-func (s *URLServiceImpl) deleteBatches(shortURLs []string, userID string) error {
+func (s *URLServiceImpl) deleteBatches(ctx context.Context, shortURLs []string, userID string) error {
 	results := make(chan error)
 	var wg sync.WaitGroup
 	for batch := range slices.Chunk(shortURLs, deleteBatchSize) {
 		wg.Go(func() {
-			results <- s.repository.DeleteAll(batch, userID)
+			results <- s.repository.DeleteAll(ctx, batch, userID)
 		})
 	}
 

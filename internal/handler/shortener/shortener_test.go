@@ -3,6 +3,7 @@ package shortener
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -416,11 +417,11 @@ type stubURLRepository struct {
 	batch []string
 }
 
-func (s *stubURLRepository) Save(string, string) (string, error) {
+func (s *stubURLRepository) Save(context.Context, string, string) (string, error) {
 	return "known_id", s.err
 }
 
-func (s *stubURLRepository) FindByID(id string) (model.URLModel, error) {
+func (s *stubURLRepository) FindByID(ctx context.Context, id string) (model.URLModel, error) {
 	if id == "known_id" || id == "deleted_id" {
 		return model.URLModel{
 			ShortURL:    id,
@@ -431,7 +432,7 @@ func (s *stubURLRepository) FindByID(id string) (model.URLModel, error) {
 	return model.URLModel{}, model.ErrNotFound
 }
 
-func (s *stubURLRepository) SaveAll(urls []string, userID string) ([]string, error) {
+func (s *stubURLRepository) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
 	s.batch = urls
 	ids := make([]string, len(urls))
 	for i := range urls {
@@ -570,17 +571,17 @@ func TestShortenerCreateShortenURLBatch(t *testing.T) {
 	}
 }
 
-func (s *stubURLRepository) FindByUserID(userID string) ([]model.URLModel, error) {
+func (s *stubURLRepository) FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
 	return nil, s.err
 }
 
-func (s *stubURLRepository) DeleteAll(shortURLs []string, userID string) error {
+func (s *stubURLRepository) DeleteAll(ctx context.Context, shortURLs []string, userID string) error {
 	return s.err
 }
 
 func TestShortenerGetUserURLs(t *testing.T) {
 	storage := inmemory.NewURLInMemoryStorage()
-	id, err := storage.Save("https://practicum.yandex.ru/", "test-user")
+	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "test-user")
 	require.NoError(t, err)
 	handler := NewShortener("http://localhost:8080", service.NewURLService(storage, zap.NewNop()))
 	engine := gin.New()
@@ -635,6 +636,7 @@ func TestShortenerGetUserURLs(t *testing.T) {
 func TestShortenerRedirectRepositoryError(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/known_id", nil)
 	c.Params = gin.Params{{Key: "id", Value: "known_id"}}
 	s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{err: errors.New("storage unavailable")}, zap.NewNop()))
 	s.RedirectToOriginalURL(c)
@@ -659,4 +661,21 @@ func TestShortenerDeleteUserURLs(t *testing.T) {
 	defer result.Body.Close()
 
 	assert.Equal(t, http.StatusAccepted, result.StatusCode)
+}
+
+func TestShortenerCanceledRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("https://example.com")).WithContext(ctx)
+	request.Header.Set("Content-Type", "text/plain")
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	c.Request = request
+
+	handler := NewShortener("http://localhost:8080", service.NewURLService(inmemory.NewURLInMemoryStorage(), zap.NewNop()))
+	handler.CreateShortenURL(c)
+	c.Writer.WriteHeaderNow()
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.Equal(t, context.Canceled.Error(), response.Body.String())
 }
