@@ -11,7 +11,7 @@ import (
 )
 
 const CookieName = "auth_token"
-const UserIDKey = "user_id"
+const userIDKey = "user_id"
 
 type Claims struct {
 	jwt.RegisteredClaims
@@ -24,7 +24,7 @@ func Authenticate(secret string) gin.HandlerFunc {
 		if err == nil {
 			userID, valid := verify(cookie.Value, secret)
 			if valid && userID != "" {
-				c.Set(UserIDKey, userID)
+				c.Set(userIDKey, userID)
 			}
 		} else if errors.Is(err, http.ErrNoCookie) {
 			userID := rand.Text()
@@ -34,11 +34,15 @@ func Authenticate(secret string) gin.HandlerFunc {
 				return
 			}
 			c.SetCookie(CookieName, token, 0, "/", "", false, true)
-			c.Set(UserIDKey, userID)
+			c.Set(userIDKey, userID)
 		}
 
 		c.Next()
 	}
+}
+
+func GetUserID(c *gin.Context) string {
+	return c.GetString(userIDKey)
 }
 
 func verify(value, secret string) (string, bool) {

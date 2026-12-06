@@ -646,7 +646,7 @@ func TestShortenerDeleteUserURLs(t *testing.T) {
 	s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{}))
 	c, _ := gin.CreateTestContext(w)
 	c.Request = r
-	c.Set(auth.UserIDKey, "user")
+	auth.Authenticate(t.Name())(c)
 	s.DeleteUserURLs(c)
 	c.Writer.WriteHeaderNow()
 

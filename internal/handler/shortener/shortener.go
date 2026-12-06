@@ -35,7 +35,7 @@ func (s *Shortener) CreateShortenURL(c *gin.Context) {
 		return
 	}
 
-	id, err := s.service.Save(body, c.GetString(auth.UserIDKey))
+	id, err := s.service.Save(body, auth.GetUserID(c))
 	if errors.Is(err, model.ErrConflict) {
 		c.Data(http.StatusConflict, "text/plain", []byte(s.baseURL+"/"+id))
 		return
@@ -54,7 +54,7 @@ func (s *Shortener) CreateShortenURLJson(c *gin.Context) {
 		return
 	}
 
-	id, err := s.service.Save(body, c.GetString(auth.UserIDKey))
+	id, err := s.service.Save(body, auth.GetUserID(c))
 	if errors.Is(err, model.ErrConflict) {
 		s.writeJSON(c, http.StatusConflict, dto.CreateURLResponse{Result: s.baseURL + "/" + id})
 		return
@@ -77,7 +77,7 @@ func (s *Shortener) CreateShortenURLBatch(c *gin.Context) {
 	for i, item := range request {
 		urls[i] = item.OriginalURL
 	}
-	ids, err := s.service.SaveAll(urls, c.GetString(auth.UserIDKey))
+	ids, err := s.service.SaveAll(urls, auth.GetUserID(c))
 	if err != nil && !errors.Is(err, model.ErrConflict) {
 		c.String(http.StatusInternalServerError, "%s", err.Error())
 		return
@@ -121,7 +121,7 @@ func (s *Shortener) RedirectToOriginalURL(c *gin.Context) {
 }
 
 func (s *Shortener) GetUserURLs(c *gin.Context) {
-	userID := c.GetString(auth.UserIDKey)
+	userID := auth.GetUserID(c)
 	if userID == "" {
 		c.Status(http.StatusUnauthorized)
 		return
@@ -149,7 +149,7 @@ func (s *Shortener) GetUserURLs(c *gin.Context) {
 }
 
 func (s *Shortener) DeleteUserURLs(c *gin.Context) {
-	userID := c.GetString(auth.UserIDKey)
+	userID := auth.GetUserID(c)
 	if userID == "" {
 		c.Status(http.StatusUnauthorized)
 		return
