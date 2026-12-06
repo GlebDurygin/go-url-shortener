@@ -26,12 +26,10 @@ func TestRequestLogger(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			core, logs := observer.New(zap.InfoLevel)
-			previousLog := Log
-			Log = zap.New(core)
-			t.Cleanup(func() { Log = previousLog })
+			requestLogger := zap.New(core)
 
 			router := gin.New()
-			router.Use(RequestLogger())
+			router.Use(RequestLogger(requestLogger))
 			router.Any("/", func(c *gin.Context) {
 				c.String(tt.status, "%s", tt.body)
 			})

@@ -1,6 +1,7 @@
 package file
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -8,36 +9,49 @@ import (
 	"io"
 	"os"
 	"sync"
+
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 )
 
 type URLFileStorage struct {
 	mutex    sync.RWMutex
 	filePath string
-	urls     map[string]string
+	urls     map[string]model.URLModel
 }
 
 type urlEntity struct {
 	UUID        string `json:"uuid"`
 	ShortURL    string `json:"short_url"`
 	OriginalURL string `json:"original_url"`
+	UserID      string `json:"user_id,omitempty"`
+	Deleted     bool   `json:"deleted"`
 }
 
 func NewURLFileStorage(path string) (*URLFileStorage, error) {
-	m := &URLFileStorage{filePath: path, urls: make(map[string]string)}
+	m := &URLFileStorage{filePath: path, urls: make(map[string]model.URLModel)}
 	entities, err := m.read()
 	if err != nil {
 		return nil, err
 	}
 
 	for _, entity := range entities {
-		m.urls[entity.ShortURL] = entity.OriginalURL
+		m.urls[entity.ShortURL] = model.URLModel{
+			ShortURL:    entity.ShortURL,
+			OriginalURL: entity.OriginalURL,
+			UserID:      entity.UserID,
+			Deleted:     entity.Deleted,
+		}
 	}
 	return m, nil
 }
 
-func (m *URLFileStorage) Save(originalURL string) (string, error) {
+func (m *URLFileStorage) Save(ctx context.Context, originalURL, userID string) (string, error) {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 
 	for {
 		id := rand.Text()[:8]
@@ -45,29 +59,47 @@ func (m *URLFileStorage) Save(originalURL string) (string, error) {
 			continue
 		}
 
-		if err := m.persist([]urlEntity{{UUID: rand.Text(), ShortURL: id, OriginalURL: originalURL}}); err != nil {
+		if err := m.persist([]urlEntity{
+			{
+				UserID:      userID,
+				UUID:        rand.Text(),
+				ShortURL:    id,
+				OriginalURL: originalURL,
+			},
+		}); err != nil {
 			return "", err
 		}
-		m.urls[id] = originalURL
+		m.urls[id] = model.URLModel{ShortURL: id, OriginalURL: originalURL, UserID: userID}
 		return id, nil
 	}
 }
 
-func (m *URLFileStorage) FindByID(id string) (string, bool) {
+func (m *URLFileStorage) FindByID(ctx context.Context, id string) (model.URLModel, error) {
 	m.mutex.RLock()
 	defer m.mutex.RUnlock()
 
-	originalURL, ok := m.urls[id]
-	return originalURL, ok
+	if err := ctx.Err(); err != nil {
+		return model.URLModel{}, err
+	}
+
+	result, ok := m.urls[id]
+	if !ok {
+		return model.URLModel{}, model.ErrNotFound
+	}
+	return result, nil
 }
 
-func (m *URLFileStorage) SaveAll(urls []string) ([]string, error) {
+func (m *URLFileStorage) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
 	ids := make([]string, 0, len(urls))
 	if len(urls) == 0 {
 		return ids, nil
 	}
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	records := make([]urlEntity, 0, len(urls))
 	pending := make(map[string]string, len(urls))
@@ -82,7 +114,12 @@ func (m *URLFileStorage) SaveAll(urls []string) ([]string, error) {
 			}
 			pending[id] = originalURL
 			ids = append(ids, id)
-			records = append(records, urlEntity{UUID: rand.Text(), ShortURL: id, OriginalURL: originalURL})
+			records = append(records, urlEntity{
+				UserID:      userID,
+				UUID:        rand.Text(),
+				ShortURL:    id,
+				OriginalURL: originalURL,
+			})
 			break
 		}
 	}
@@ -90,9 +127,71 @@ func (m *URLFileStorage) SaveAll(urls []string) ([]string, error) {
 		return nil, err
 	}
 	for id, originalURL := range pending {
-		m.urls[id] = originalURL
+		m.urls[id] = model.URLModel{ShortURL: id, OriginalURL: originalURL, UserID: userID}
 	}
 	return ids, nil
+}
+
+func (m *URLFileStorage) FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
+	m.mutex.RLock()
+	defer m.mutex.RUnlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	urls := make([]model.URLModel, 0)
+	for _, url := range m.urls {
+		if userID != "" && url.UserID == userID && !url.Deleted {
+			urls = append(urls, url)
+		}
+	}
+	return urls, nil
+}
+
+func (m *URLFileStorage) DeleteAll(ctx context.Context, models []model.URLDeletionModel) error {
+	if len(models) == 0 {
+		return nil
+	}
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	records := make([]urlEntity, 0, len(models))
+	for _, deletion := range models {
+		id := deletion.ShortURL
+		record, ok := m.urls[id]
+		if !ok || deletion.UserID == "" || record.UserID != deletion.UserID || record.Deleted {
+			continue
+		}
+
+		records = append(records, urlEntity{
+			UUID:        rand.Text(),
+			ShortURL:    record.ShortURL,
+			OriginalURL: record.OriginalURL,
+			UserID:      record.UserID,
+			Deleted:     true,
+		})
+	}
+
+	if len(records) == 0 {
+		return nil
+	}
+
+	if err := m.persist(records); err != nil {
+		return err
+	}
+
+	for _, record := range records {
+		result := m.urls[record.ShortURL]
+		result.Deleted = true
+		m.urls[record.ShortURL] = result
+	}
+
+	return nil
 }
 
 func (m *URLFileStorage) persist(records []urlEntity) error {

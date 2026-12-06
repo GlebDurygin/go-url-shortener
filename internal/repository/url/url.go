@@ -1,13 +1,19 @@
 package url
 
-import "errors"
+import (
+	"context"
 
-var ErrConflict = errors.New("original URL already exists")
+	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
+)
 
 type URLRepository interface {
-	Save(url string) (string, error)
+	Save(ctx context.Context, url, userID string) (string, error)
 
-	FindByID(id string) (string, bool)
+	FindByID(ctx context.Context, id string) (model.URLModel, error)
 
-	SaveAll(urls []string) ([]string, error)
+	SaveAll(ctx context.Context, urls []string, userID string) ([]string, error)
+
+	FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
+
+	DeleteAll(ctx context.Context, models []model.URLDeletionModel) error
 }

@@ -1,44 +1,25 @@
 package config
 
 import (
+	"crypto/rand"
 	"flag"
+	"fmt"
 	"os"
+	"time"
 )
 
 type Config struct {
-	ServerAddress   string
-	BaseURL         string
-	FileStoragePath string
-	DatabaseDSN     string
+	ServerAddress       string
+	BaseURL             string
+	FileStoragePath     string
+	DatabaseDSN         string
+	AuthSecret          string
+	WorkerQueueSize     int
+	WorkerBatchSize     int
+	WorkerFlushInterval time.Duration
 }
 
 func Parse(args []string) (Config, error) {
-	config := parseEnvs()
-
-	flagConfig, err := parseFlags(args)
-	if err != nil {
-		return Config{}, err
-	}
-
-	config.ServerAddress = valueOrDefault(config.ServerAddress, flagConfig.ServerAddress)
-	config.BaseURL = valueOrDefault(config.BaseURL, flagConfig.BaseURL)
-	config.FileStoragePath = valueOrDefault(config.FileStoragePath, flagConfig.FileStoragePath)
-	config.DatabaseDSN = valueOrDefault(config.DatabaseDSN, flagConfig.DatabaseDSN)
-
-	return config, nil
-}
-
-func parseEnvs() Config {
-	config := Config{
-		ServerAddress:   os.Getenv("SERVER_ADDRESS"),
-		BaseURL:         os.Getenv("BASE_URL"),
-		FileStoragePath: os.Getenv("FILE_STORAGE_PATH"),
-		DatabaseDSN:     os.Getenv("DATABASE_DSN"),
-	}
-	return config
-}
-
-func parseFlags(args []string) (Config, error) {
 	var config Config
 
 	flags := flag.NewFlagSet("shortener", flag.ContinueOnError)
@@ -46,14 +27,37 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&config.BaseURL, "b", "http://localhost:8080", "Base URL for shortened URLs")
 	flags.StringVar(&config.FileStoragePath, "f", "", "Path to JSON URL storage")
 	flags.StringVar(&config.DatabaseDSN, "d", "", "PostgreSQL connection string")
+	flags.StringVar(&config.AuthSecret, "s", rand.Text(), "Authentication secret")
+	flags.IntVar(&config.WorkerQueueSize, "wqs", 1024, "Buffered worker requests")
+	flags.IntVar(&config.WorkerBatchSize, "wbs", 100, "Maximum items per worker batch")
+	flags.DurationVar(&config.WorkerFlushInterval, "wfi", time.Second, "Worker flush interval")
 
-	err := flags.Parse(args)
-	return config, err
+	if err := flags.Parse(args); err != nil {
+		return Config{}, err
+	}
+
+	if err := parseEnvs(flags); err != nil {
+		return Config{}, err
+	}
+	return config, nil
 }
 
-func valueOrDefault(value, fallback string) string {
-	if value != "" {
-		return value
+func parseEnvs(flags *flag.FlagSet) error {
+	for env, name := range map[string]string{
+		"SERVER_ADDRESS":        "a",
+		"BASE_URL":              "b",
+		"FILE_STORAGE_PATH":     "f",
+		"DATABASE_DSN":          "d",
+		"AUTH_SECRET":           "s",
+		"WORKER_QUEUE_SIZE":     "wqs",
+		"WORKER_BATCH_SIZE":     "wbs",
+		"WORKER_FLUSH_INTERVAL": "wfi",
+	} {
+		if value := os.Getenv(env); value != "" {
+			if err := flags.Set(name, value); err != nil {
+				return fmt.Errorf("parse %s: %w", env, err)
+			}
+		}
 	}
-	return fallback
+	return nil
 }
