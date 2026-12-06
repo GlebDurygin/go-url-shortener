@@ -2,6 +2,7 @@ package config
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-f=", "-d="},
-			Config{":8080", "http://localhost:8080", "", "", "test-env-secret"},
+			Config{":8080", "http://localhost:8080", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"file environment overrides flag",
@@ -36,7 +37,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-f=flag.json"},
-			Config{":8080", "http://localhost:8080", "env.json", "", "test-env-secret"},
+			Config{":8080", "http://localhost:8080", "env.json", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"empty database flag with file environment",
@@ -46,7 +47,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-d="},
-			Config{":8080", "http://localhost:8080", "env.json", "", "test-env-secret"},
+			Config{":8080", "http://localhost:8080", "env.json", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"defaults",
@@ -56,7 +57,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			nil,
-			Config{":8080", "http://localhost:8080", "", "", "test-env-secret"},
+			Config{":8080", "http://localhost:8080", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"serverAddress flag",
@@ -66,7 +67,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-a=:8888"},
-			Config{":8888", "http://localhost:8080", "", "", "test-env-secret"},
+			Config{":8888", "http://localhost:8080", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"baseURL flag",
@@ -76,7 +77,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-b=https://practicum.yandex.ru/"},
-			Config{":8080", "https://practicum.yandex.ru/", "", "", "test-env-secret"},
+			Config{":8080", "https://practicum.yandex.ru/", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"all flags",
@@ -86,7 +87,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-a", ":8888", "-b", "https://practicum.yandex.ru/"},
-			Config{":8888", "https://practicum.yandex.ru/", "", "", "test-env-secret"},
+			Config{":8888", "https://practicum.yandex.ru/", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"environment overrides flags",
@@ -96,7 +97,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-a=:8888", "-b=https://practicum.yandex.ru/"},
-			Config{":9000", "https://yandex.practicum", "", "", "test-env-secret"},
+			Config{":9000", "https://yandex.practicum", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"serverAddress environment with baseURL default",
@@ -106,7 +107,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			nil,
-			Config{":9000", "http://localhost:8080", "", "", "test-env-secret"},
+			Config{":9000", "http://localhost:8080", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"baseURL environment with serverAddress default",
@@ -116,7 +117,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			nil,
-			Config{":8080", "https://yandex.practicum", "", "", "test-env-secret"},
+			Config{":8080", "https://yandex.practicum", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"serverAddress environment overrides flag",
@@ -126,7 +127,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-a=:8888", "-b=https://practicum.yandex.ru/"},
-			Config{":9000", "https://practicum.yandex.ru/", "", "", "test-env-secret"},
+			Config{":9000", "https://practicum.yandex.ru/", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"baseURL environment overrides flag",
@@ -136,7 +137,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-a=:8888", "-b=https://practicum.yandex.ru/"},
-			Config{":8888", "https://yandex.practicum", "", "", "test-env-secret"},
+			Config{":8888", "https://yandex.practicum", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"empty flags",
@@ -146,7 +147,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-a=", "-b="},
-			Config{"", "", "", "", "test-env-secret"},
+			Config{"", "", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"environment with file flag",
@@ -156,22 +157,40 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-f=urls.json"},
-			Config{":9000", "https://yandex.practicum", "urls.json", "", "test-env-secret"},
+			Config{":9000", "https://yandex.practicum", "urls.json", "", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"databaseDSN flag", "", "", "", "", "test-env-secret",
 			[]string{"-d", "host=localhost dbname=shortener"},
-			Config{":8080", "http://localhost:8080", "", "host=localhost dbname=shortener", "test-env-secret"},
+			Config{
+				":8080",
+				"http://localhost:8080",
+				"",
+				"host=localhost dbname=shortener",
+				"test-env-secret",
+				1024,
+				100,
+				time.Second,
+			},
 		},
 		{
 			"databaseDSN environment", "", "", "", "host=database dbname=shortener", "test-env-secret",
 			nil,
-			Config{":8080", "http://localhost:8080", "", "host=database dbname=shortener", "test-env-secret"},
+			Config{
+				":8080",
+				"http://localhost:8080",
+				"",
+				"host=database dbname=shortener",
+				"test-env-secret",
+				1024,
+				100,
+				time.Second,
+			},
 		},
 		{
 			"databaseDSN environment overrides flag", "", "", "", "host=database", "test-env-secret",
 			[]string{"-d", "host=localhost"},
-			Config{":8080", "http://localhost:8080", "", "host=database", "test-env-secret"},
+			Config{":8080", "http://localhost:8080", "", "host=database", "test-env-secret", 1024, 100, time.Second},
 		},
 		{
 			"other environment values with databaseDSN flag",
@@ -181,7 +200,16 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			[]string{"-d", "host=localhost"},
-			Config{":9000", "https://yandex.practicum", "urls.json", "host=localhost", "test-env-secret"},
+			Config{
+				":9000",
+				"https://yandex.practicum",
+				"urls.json",
+				"host=localhost",
+				"test-env-secret",
+				1024,
+				100,
+				time.Second,
+			},
 		},
 		{
 			"authSecret environment",
@@ -191,7 +219,7 @@ func TestParse(t *testing.T) {
 			"",
 			"test-env-secret",
 			nil,
-			Config{":8080", "http://localhost:8080", "", "", "test-env-secret"},
+			Config{":8080", "http://localhost:8080", "", "", "test-env-secret", 1024, 100, time.Second},
 		},
 	}
 

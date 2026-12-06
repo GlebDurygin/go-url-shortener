@@ -101,15 +101,23 @@ func (s *URLPostgresStorage) FindActiveByUserID(ctx context.Context, userID stri
 	return urls, nil
 }
 
-func (s *URLPostgresStorage) DeleteAll(ctx context.Context, shortURLs []string, userID string) error {
-	if userID == "" || len(shortURLs) == 0 {
+func (s *URLPostgresStorage) DeleteAll(ctx context.Context, models []model.URLDeletionModel) error {
+	if len(models) == 0 {
 		return nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	_, err := s.database.ExecContext(ctx, "UPDATE urls SET deleted = TRUE WHERE short_url = ANY($1) AND user_id = $2 AND deleted = FALSE", shortURLs, userID)
+	shortURLs := make([]string, len(models))
+	userIDs := make([]string, len(models))
+	for i, deletion := range models {
+		shortURLs[i], userIDs[i] = deletion.ShortURL, deletion.UserID
+	}
+	_, err := s.database.ExecContext(ctx, `
+		UPDATE urls AS u SET deleted = TRUE
+		FROM unnest($1::text[], $2::text[]) AS batch(short_url, user_id)
+		WHERE u.short_url = batch.short_url AND u.user_id = batch.user_id AND u.deleted = FALSE`, shortURLs, userIDs)
 	if err != nil {
 		return fmt.Errorf("delete URL batch: %w", err)
 	}

@@ -90,8 +90,8 @@ func (m *URLInMemoryStorage) FindActiveByUserID(ctx context.Context, userID stri
 	return urls, nil
 }
 
-func (m *URLInMemoryStorage) DeleteAll(ctx context.Context, shortURLs []string, userID string) error {
-	if userID == "" || len(shortURLs) == 0 {
+func (m *URLInMemoryStorage) DeleteAll(ctx context.Context, models []model.URLDeletionModel) error {
+	if len(models) == 0 {
 		return nil
 	}
 
@@ -102,9 +102,10 @@ func (m *URLInMemoryStorage) DeleteAll(ctx context.Context, shortURLs []string, 
 		return err
 	}
 
-	for _, id := range shortURLs {
+	for _, deletion := range models {
+		id := deletion.ShortURL
 		record, ok := m.urls[id]
-		if !ok || record.UserID != userID {
+		if !ok || deletion.UserID == "" || record.UserID != deletion.UserID {
 			continue
 		}
 

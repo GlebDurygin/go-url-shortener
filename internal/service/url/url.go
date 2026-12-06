@@ -2,39 +2,41 @@ package url
 
 import (
 	"context"
-	"errors"
-	"slices"
-	"sync"
 	"time"
 
+	"github.com/GlebDurygin/go-url-shortener/internal/batch"
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 	"go.uber.org/zap"
 )
-
-const deleteBatchSize = 10
 
 type URLService interface {
 	Save(ctx context.Context, url, userID string) (string, error)
 	FindByID(ctx context.Context, id string) (model.URLModel, error)
 	SaveAll(ctx context.Context, urls []string, userID string) ([]string, error)
 	FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
-	DeleteAll(ctx context.Context, shortURLs []string, userID string)
+	DeleteAll(ctx context.Context, shortURLs []string, userID string) error
 }
 
 type URLServiceImpl struct {
-	repository repository.URLRepository
-	logger     *zap.Logger
+	repository     repository.URLRepository
+	logger         *zap.Logger
+	deletionWorker *batch.Worker[model.URLDeletionModel]
 }
 
-func NewURLService(repository repository.URLRepository, logger *zap.Logger) *URLServiceImpl {
-	return &URLServiceImpl{repository: repository, logger: logger}
+func NewURLService(repository repository.URLRepository, logger *zap.Logger, config batch.Config) (*URLServiceImpl, error) {
+	s := &URLServiceImpl{repository: repository, logger: logger}
+	worker, err := batch.New(config, s.deleteBatch)
+
+	if err != nil {
+		return nil, err
+	}
+
+	s.deletionWorker = worker
+	return s, nil
 }
 
 func (s *URLServiceImpl) Save(ctx context.Context, url, userID string) (string, error) {
-	if userID == "" {
-		return "", model.ErrEmptyUserID
-	}
 	return s.repository.Save(ctx, url, userID)
 }
 
@@ -43,9 +45,6 @@ func (s *URLServiceImpl) FindByID(ctx context.Context, id string) (model.URLMode
 }
 
 func (s *URLServiceImpl) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
-	if userID == "" {
-		return nil, model.ErrEmptyUserID
-	}
 	return s.repository.SaveAll(ctx, urls, userID)
 }
 
@@ -53,50 +52,29 @@ func (s *URLServiceImpl) FindActiveByUserID(ctx context.Context, userID string) 
 	return s.repository.FindActiveByUserID(ctx, userID)
 }
 
-func (s *URLServiceImpl) DeleteAll(ctx context.Context, shortURLs []string, userID string) {
-	shortURLs = slices.Clone(shortURLs)
-	ctx = context.WithoutCancel(ctx)
-
-	go func() {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if err := s.deleteAll(ctx, shortURLs, userID); err != nil {
-			s.logger.Error("delete user short URLs", zap.Error(err))
-		}
-	}()
+func (s *URLServiceImpl) DeleteAll(ctx context.Context, shortURLs []string, userID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(shortURLs) == 0 {
+		return nil
+	}
+	items := make([]model.URLDeletionModel, len(shortURLs))
+	for i, shortURL := range shortURLs {
+		items[i] = model.URLDeletionModel{ShortURL: shortURL, UserID: userID}
+	}
+	return s.deletionWorker.Enqueue(ctx, items)
 }
 
-func (s *URLServiceImpl) deleteAll(ctx context.Context, shortURLs []string, userID string) error {
-	uniqueURLs := shortURLs[:0]
-	uniqueURLSet := make(map[string]struct{}, len(shortURLs))
-	for _, shortURL := range shortURLs {
-		if _, exists := uniqueURLSet[shortURL]; exists {
-			continue
-		}
-		uniqueURLSet[shortURL] = struct{}{}
-		uniqueURLs = append(uniqueURLs, shortURL)
-	}
-
-	return s.deleteBatches(ctx, uniqueURLs, userID)
+func (s *URLServiceImpl) Close() {
+	s.deletionWorker.Close()
 }
 
-func (s *URLServiceImpl) deleteBatches(ctx context.Context, shortURLs []string, userID string) error {
-	results := make(chan error)
-	var wg sync.WaitGroup
-	for batch := range slices.Chunk(shortURLs, deleteBatchSize) {
-		wg.Go(func() {
-			results <- s.repository.DeleteAll(ctx, batch, userID)
-		})
-	}
+func (s *URLServiceImpl) deleteBatch(items []model.URLDeletionModel) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	var result error
-	for err := range results {
-		result = errors.Join(result, err)
+	if err := s.repository.DeleteAll(ctx, items); err != nil {
+		s.logger.Error("delete user short URLs", zap.Error(err))
 	}
-	return result
 }

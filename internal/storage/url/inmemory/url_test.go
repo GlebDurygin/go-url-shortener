@@ -110,7 +110,10 @@ func TestURLInMemoryStorageDeleteAll(t *testing.T) {
 	otherID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/go/", "other-user")
 	require.NoError(t, err)
 
-	err = storage.DeleteAll(t.Context(), []string{id, otherID}, "user")
+	err = storage.DeleteAll(t.Context(), []model.URLDeletionModel{
+		{ShortURL: id, UserID: "user"},
+		{ShortURL: otherID, UserID: "user"},
+	})
 
 	require.NoError(t, err)
 	actual, err := storage.FindByID(t.Context(), id)
@@ -124,17 +127,26 @@ func TestURLInMemoryStorageDeleteAll(t *testing.T) {
 
 func TestInMemoryStorageFindActiveByUserID(t *testing.T) {
 	storage := NewURLInMemoryStorage()
-	ids, err := storage.SaveAll(t.Context(), []string{"https://example.com/active", "https://example.com/deleted"}, "owner")
+	ids, err := storage.SaveAll(t.Context(), []string{
+		"https://yandex.practicum/active",
+		"https://yandex.practicum/deleted",
+	}, "owner")
 	require.NoError(t, err)
-	_, err = storage.Save(t.Context(), "https://example.com/other", "other")
+	_, err = storage.Save(t.Context(), "https://yandex.practicum/other", "other")
 	require.NoError(t, err)
-	require.NoError(t, storage.DeleteAll(t.Context(), []string{ids[1]}, "owner"))
+	require.NoError(t, storage.DeleteAll(t.Context(), []model.URLDeletionModel{{ShortURL: ids[1], UserID: "owner"}}))
 
 	urls, err := storage.FindActiveByUserID(t.Context(), "owner")
 	require.NoError(t, err)
-	require.Equal(t, []model.URLModel{{ShortURL: ids[0], OriginalURL: "https://example.com/active", UserID: "owner"}}, urls)
+	require.Equal(t, []model.URLModel{
+		{
+			ShortURL:    ids[0],
+			OriginalURL: "https://yandex.practicum/active",
+			UserID:      "owner",
+		},
+	}, urls)
 
-	require.NoError(t, storage.DeleteAll(t.Context(), []string{ids[0]}, "owner"))
+	require.NoError(t, storage.DeleteAll(t.Context(), []model.URLDeletionModel{{ShortURL: ids[0], UserID: "owner"}}))
 	urls, err = storage.FindActiveByUserID(t.Context(), "owner")
 	require.NoError(t, err)
 	require.Empty(t, urls)

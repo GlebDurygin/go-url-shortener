@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
+	"github.com/GlebDurygin/go-url-shortener/internal/batch"
 	"github.com/GlebDurygin/go-url-shortener/internal/handler/healthcheck"
 	"github.com/GlebDurygin/go-url-shortener/internal/handler/shortener"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/auth"
@@ -62,19 +66,17 @@ func run(appLogger *zap.Logger) error {
 		return err
 	}
 
-	engine := gin.New()
-	engine.Use(logger.RequestLogger(appLogger))
-	engine.Use(auth.Authenticate(cfg.AuthSecret))
-	engine.Use(compress.Gzip())
-	urlService := service.NewURLService(urlStorage, appLogger)
-	shortenerHandler := shortener.NewShortener(cfg.BaseURL, urlService)
-	router.RegisterRoutes(engine, shortenerHandler, healthcheck.NewHealthCheck(database))
-
-	err = http.ListenAndServe(cfg.ServerAddress, engine)
+	urlService, err := newURLService(cfg, urlStorage, appLogger)
 	if err != nil {
-		return fmt.Errorf("listen and serve HTTP: %w", err)
+		return err
 	}
-	return nil
+	defer urlService.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	server := newHTTPServer(cfg, urlService, database, appLogger)
+	return runHTTPServer(ctx, server)
 }
 
 func newURLStorage(filePath string, database *sql.DB) (url.URLRepository, error) {
@@ -112,4 +114,54 @@ func newDatabase(dsn string) (*sql.DB, error) {
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
 	return database, nil
+}
+
+func newURLService(cfg config.Config, storage url.URLRepository, appLogger *zap.Logger) (*service.URLServiceImpl, error) {
+	urlService, err := service.NewURLService(storage, appLogger, batch.Config{
+		QueueSize:     cfg.WorkerQueueSize,
+		BatchSize:     cfg.WorkerBatchSize,
+		FlushInterval: cfg.WorkerFlushInterval,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("initialize URL service: %w", err)
+	}
+	return urlService, nil
+}
+
+func newHTTPServer(cfg config.Config, urlService service.URLService, database *sql.DB, appLogger *zap.Logger) *http.Server {
+	engine := gin.New()
+	engine.Use(logger.RequestLogger(appLogger))
+	engine.Use(auth.Authenticate(cfg.AuthSecret))
+	engine.Use(compress.Gzip())
+
+	shortenerHandler := shortener.NewShortener(cfg.BaseURL, urlService)
+	router.RegisterRoutes(engine, shortenerHandler, healthcheck.NewHealthCheck(database))
+
+	return &http.Server{Addr: cfg.ServerAddress, Handler: engine}
+}
+
+func runHTTPServer(ctx context.Context, server *http.Server) error {
+	serverErrors := make(chan error, 1)
+	go func() { serverErrors <- server.ListenAndServe() }()
+
+	select {
+	case err := <-serverErrors:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("listen and serve HTTP: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		return shutdownHTTPServer(server)
+	}
+}
+
+func shutdownHTTPServer(server *http.Server) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if err := server.Shutdown(ctx); err != nil {
+		server.Close()
+		return fmt.Errorf("shutdown HTTP server: %w", err)
+	}
+	return nil
 }

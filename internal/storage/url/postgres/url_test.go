@@ -116,7 +116,10 @@ func TestPostgresStorageDeleteAll(t *testing.T) {
 	otherID, err := storage.Save(t.Context(), "https://practicum.yandex.ru/go/", "other-user")
 	require.NoError(t, err)
 
-	err = storage.DeleteAll(t.Context(), []string{id, otherID}, "user")
+	err = storage.DeleteAll(t.Context(), []model.URLDeletionModel{
+		{ShortURL: id, UserID: "user"},
+		{ShortURL: otherID, UserID: "user"},
+	})
 
 	require.NoError(t, err)
 	actual, err := storage.FindByID(t.Context(), id)
@@ -137,17 +140,28 @@ func TestPostgresStorageCanceledContext(t *testing.T) {
 		name string
 		call func(context.Context) error
 	}{
-		{"save", func(ctx context.Context) error {
-			_, err := storage.Save(ctx, "https://example.com", "user")
-			return err
-		}},
+		{
+			"save", func(ctx context.Context) error {
+				_, err := storage.Save(ctx, "https://yandex.practicum", "user")
+				return err
+			},
+		},
 		{"find", func(ctx context.Context) error { _, err := storage.FindByID(ctx, "id"); return err }},
-		{"save batch", func(ctx context.Context) error {
-			_, err := storage.SaveAll(ctx, []string{"https://example.com"}, "user")
-			return err
-		}},
-		{"find user URLs", func(ctx context.Context) error { _, err := storage.FindActiveByUserID(ctx, "user"); return err }},
-		{"delete", func(ctx context.Context) error { return storage.DeleteAll(ctx, []string{"id"}, "user") }},
+		{
+			"save batch", func(ctx context.Context) error {
+				_, err := storage.SaveAll(ctx, []string{"https://yandex.practicum"}, "user")
+				return err
+			},
+		},
+		{
+			"find user URLs",
+			func(ctx context.Context) error { _, err := storage.FindActiveByUserID(ctx, "user"); return err },
+		},
+		{
+			"delete", func(ctx context.Context) error {
+				return storage.DeleteAll(ctx, []model.URLDeletionModel{{ShortURL: "id", UserID: "user"}})
+			},
+		},
 	}
 	for _, operation := range operations {
 		t.Run(operation.name, func(t *testing.T) {
@@ -164,20 +178,55 @@ func TestPostgresStorageCanceledContext(t *testing.T) {
 
 func TestPostgresStorageFindActiveByUserID(t *testing.T) {
 	storage := NewURLPostgresStorage(setupTestDatabase(t))
-	ids, err := storage.SaveAll(t.Context(), []string{"https://example.com/active", "https://example.com/deleted"}, "owner")
+	ids, err := storage.SaveAll(t.Context(), []string{
+		"https://yandex.practicum/active",
+		"https://yandex.practicum/deleted",
+	}, "owner")
 	require.NoError(t, err)
-	_, err = storage.Save(t.Context(), "https://example.com/other", "other")
+	_, err = storage.Save(t.Context(), "https://yandex.practicum/other", "other")
 	require.NoError(t, err)
-	require.NoError(t, storage.DeleteAll(t.Context(), []string{ids[1]}, "owner"))
+	require.NoError(t, storage.DeleteAll(t.Context(), []model.URLDeletionModel{{ShortURL: ids[1], UserID: "owner"}}))
 
 	urls, err := storage.FindActiveByUserID(t.Context(), "owner")
 	require.NoError(t, err)
-	require.Equal(t, []model.URLModel{{ShortURL: ids[0], OriginalURL: "https://example.com/active", UserID: "owner"}}, urls)
+	require.Equal(t, []model.URLModel{
+		{
+			ShortURL:    ids[0],
+			OriginalURL: "https://yandex.practicum/active",
+			UserID:      "owner",
+		},
+	}, urls)
 
-	require.NoError(t, storage.DeleteAll(t.Context(), []string{ids[0]}, "owner"))
+	require.NoError(t, storage.DeleteAll(t.Context(), []model.URLDeletionModel{{ShortURL: ids[0], UserID: "owner"}}))
 	urls, err = storage.FindActiveByUserID(t.Context(), "owner")
 	require.NoError(t, err)
 	require.Empty(t, urls)
+}
+
+func TestPostgresStorageDeleteAllMultipleOwners(t *testing.T) {
+	storage := NewURLPostgresStorage(setupTestDatabase(t))
+	first, err := storage.Save(t.Context(), "https://yandex.practicum/first", "first-owner")
+	require.NoError(t, err)
+	second, err := storage.Save(t.Context(), "https://yandex.practicum/second", "second-owner")
+	require.NoError(t, err)
+	protected, err := storage.Save(t.Context(), "https://yandex.practicum/protected", "first-owner")
+	require.NoError(t, err)
+	err = storage.DeleteAll(t.Context(), []model.URLDeletionModel{
+		{ShortURL: first, UserID: "second-owner"},
+		{ShortURL: first, UserID: "first-owner"},
+		{ShortURL: second, UserID: "second-owner"},
+		{ShortURL: protected, UserID: "second-owner"},
+	})
+	require.NoError(t, err)
+
+	for _, id := range []string{first, second} {
+		record, err := storage.FindByID(t.Context(), id)
+		require.NoError(t, err)
+		require.True(t, record.Deleted)
+	}
+	record, err := storage.FindByID(t.Context(), protected)
+	require.NoError(t, err)
+	require.False(t, record.Deleted)
 }
 
 func setupTestDatabase(t *testing.T) *sql.DB {

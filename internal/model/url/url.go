@@ -6,3 +6,8 @@ type URLModel struct {
 	UserID      string
 	Deleted     bool
 }
+
+type URLDeletionModel struct {
+	ShortURL string
+	UserID   string
+}
