@@ -5,7 +5,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/GlebDurygin/go-url-shortener/internal/middleware/logger"
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
 	repository "github.com/GlebDurygin/go-url-shortener/internal/repository/url"
 	"go.uber.org/zap"
@@ -23,10 +22,11 @@ type URLService interface {
 
 type URLServiceImpl struct {
 	repository repository.URLRepository
+	logger     *zap.Logger
 }
 
-func NewURLService(repository repository.URLRepository) *URLServiceImpl {
-	return &URLServiceImpl{repository: repository}
+func NewURLService(repository repository.URLRepository, logger *zap.Logger) *URLServiceImpl {
+	return &URLServiceImpl{repository: repository, logger: logger}
 }
 
 func (s *URLServiceImpl) Save(url, userID string) (string, error) {
@@ -61,7 +61,7 @@ func (s *URLServiceImpl) DeleteAll(shortURLs []string, userID string) {
 
 	go func() {
 		if err := s.deleteAll(shortURLs, userID); err != nil {
-			logger.Log.Error("delete user short URLs", zap.Error(err))
+			s.logger.Error("delete user short URLs", zap.Error(err))
 		}
 	}()
 }

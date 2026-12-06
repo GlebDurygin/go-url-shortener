@@ -9,6 +9,7 @@ import (
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestURLServiceDeleteAll(t *testing.T) {
@@ -39,7 +40,7 @@ func TestURLServiceDeleteAll(t *testing.T) {
 				URLInMemoryStorage: inmemory.NewURLInMemoryStorage(),
 				err:                test.deleteError,
 			}
-			service := NewURLService(repository)
+			service := NewURLService(repository, zap.NewNop())
 
 			err := service.deleteAll(test.shortURLs, "user")
 
@@ -60,7 +61,7 @@ func TestURLServiceFindByUserID(t *testing.T) {
 	deletedID, err := storage.Save("https://practicum.yandex.ru/go/", "user")
 	require.NoError(t, err)
 	require.NoError(t, storage.DeleteAll([]string{deletedID}, "user"))
-	service := NewURLService(storage)
+	service := NewURLService(storage, zap.NewNop())
 
 	actual, err := service.FindByUserID("user")
 

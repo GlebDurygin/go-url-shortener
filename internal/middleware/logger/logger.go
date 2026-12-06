@@ -7,31 +7,24 @@ import (
 	"go.uber.org/zap"
 )
 
-var Log = zap.NewNop()
-
-func Initialize(level string) error {
+func New(level string) (*zap.Logger, error) {
 	lvl, err := zap.ParseAtomicLevel(level)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	cfg := zap.NewProductionConfig()
 	cfg.Level = lvl
 
-	zl, err := cfg.Build()
-	if err != nil {
-		return err
-	}
-	Log = zl
-	return nil
+	return cfg.Build()
 }
 
-func RequestLogger() gin.HandlerFunc {
+func RequestLogger(logger *zap.Logger) gin.HandlerFunc {
 	return func(cfg *gin.Context) {
 		start := time.Now()
 		cfg.Next()
 
-		Log.Info("HTTP request",
+		logger.Info("HTTP request",
 			zap.String("uri", cfg.Request.RequestURI),
 			zap.String("method", cfg.Request.Method),
 			zap.Int("status", cfg.Writer.Status()),

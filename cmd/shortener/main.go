@@ -29,23 +29,24 @@ import (
 )
 
 func main() {
-	if err := logger.Initialize("info"); err != nil {
+	appLogger, err := logger.New("info")
+	if err != nil {
 		log.Printf("failed to initialize logger: %v", err)
 		return
 	}
 
-	if err := run(); err != nil {
-		logger.Log.Error("server stopped", zap.Error(err))
+	if err := run(appLogger); err != nil {
+		appLogger.Error("server stopped", zap.Error(err))
 	}
 }
 
-func run() error {
+func run(appLogger *zap.Logger) error {
 	cfg, err := config.Parse(os.Args[1:])
 	if err != nil {
 		return fmt.Errorf("parse config: %w", err)
 	}
 	if os.Getenv("AUTH_SECRET") == "" {
-		logger.Log.Warn("AUTH_SECRET is not set; without -s, auth cookies become invalid after restart")
+		appLogger.Warn("AUTH_SECRET is not set; without -s, auth cookies become invalid after restart")
 	}
 
 	database, err := newDatabase(cfg.DatabaseDSN)
@@ -62,10 +63,10 @@ func run() error {
 	}
 
 	engine := gin.New()
-	engine.Use(logger.RequestLogger())
+	engine.Use(logger.RequestLogger(appLogger))
 	engine.Use(auth.Authenticate(cfg.AuthSecret))
 	engine.Use(compress.Gzip())
-	urlService := service.NewURLService(urlStorage)
+	urlService := service.NewURLService(urlStorage, appLogger)
 	shortenerHandler := shortener.NewShortener(cfg.BaseURL, urlService)
 	router.RegisterRoutes(engine, shortenerHandler, healthcheck.NewHealthCheck(database))
 

@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestShortenerCreateShortenURL(t *testing.T) {
@@ -129,7 +130,7 @@ func TestShortenerCreateShortenURL(t *testing.T) {
 			}
 
 			repository := &stubURLRepository{err: test.saveError}
-			s := NewShortener("http://localhost:8080", service.NewURLService(repository))
+			s := NewShortener("http://localhost:8080", service.NewURLService(repository, zap.NewNop()))
 			engine := gin.New()
 			engine.Use(compress.Gzip())
 			router.RegisterRoutes(engine, s, healthcheck.NewHealthCheck(nil))
@@ -302,7 +303,7 @@ func TestShortenerCreateShortenURLJson(t *testing.T) {
 			}
 
 			repository := &stubURLRepository{err: test.saveError}
-			s := NewShortener("http://localhost:8080", service.NewURLService(repository))
+			s := NewShortener("http://localhost:8080", service.NewURLService(repository, zap.NewNop()))
 			engine := gin.New()
 			engine.Use(compress.Gzip())
 			router.RegisterRoutes(engine, s, healthcheck.NewHealthCheck(nil))
@@ -380,7 +381,7 @@ func TestShortenerRedirectToOriginalURL(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "http://localhost:8080/", nil)
 			var w = httptest.NewRecorder()
 
-			s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{}))
+			s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{}, zap.NewNop()))
 			c, _ := gin.CreateTestContext(w)
 			c.Request = r
 			c.Params = gin.Params{{Key: "id", Value: test.requestParams.id}}
@@ -542,7 +543,7 @@ func TestShortenerCreateShortenURLBatch(t *testing.T) {
 			repository := &stubURLRepository{err: test.saveError}
 			engine := gin.New()
 			engine.Use(compress.Gzip())
-			router.RegisterRoutes(engine, NewShortener("http://localhost:8080", service.NewURLService(repository)), healthcheck.NewHealthCheck(nil))
+			router.RegisterRoutes(engine, NewShortener("http://localhost:8080", service.NewURLService(repository, zap.NewNop())), healthcheck.NewHealthCheck(nil))
 			recorder := httptest.NewRecorder()
 
 			engine.ServeHTTP(recorder, r)
@@ -581,7 +582,7 @@ func TestShortenerGetUserURLs(t *testing.T) {
 	storage := inmemory.NewURLInMemoryStorage()
 	id, err := storage.Save("https://practicum.yandex.ru/", "test-user")
 	require.NoError(t, err)
-	handler := NewShortener("http://localhost:8080", service.NewURLService(storage))
+	handler := NewShortener("http://localhost:8080", service.NewURLService(storage, zap.NewNop()))
 	engine := gin.New()
 	engine.Use(auth.Authenticate("test-secret"))
 	engine.GET("/api/user/urls", handler.GetUserURLs)
@@ -635,7 +636,7 @@ func TestShortenerRedirectRepositoryError(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Params = gin.Params{{Key: "id", Value: "known_id"}}
-	s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{err: errors.New("storage unavailable")}))
+	s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{err: errors.New("storage unavailable")}, zap.NewNop()))
 	s.RedirectToOriginalURL(c)
 	c.Writer.WriteHeaderNow()
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
@@ -647,7 +648,7 @@ func TestShortenerDeleteUserURLs(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	var w = httptest.NewRecorder()
 
-	s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{}))
+	s := NewShortener("http://localhost:8080", service.NewURLService(&stubURLRepository{}, zap.NewNop()))
 	c, _ := gin.CreateTestContext(w)
 	c.Request = r
 	auth.Authenticate(t.Name())(c)
