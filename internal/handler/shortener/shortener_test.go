@@ -18,8 +18,8 @@ import (
 	"github.com/GlebDurygin/go-url-shortener/internal/router"
 	service "github.com/GlebDurygin/go-url-shortener/internal/service/url"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
-	"github.com/dgrijalva/jwt-go"
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

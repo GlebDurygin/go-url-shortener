@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/dgrijalva/jwt-go"
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 const CookieName = "auth_token"
 const UserIDKey = "user_id"
 
 type Claims struct {
-	jwt.StandardClaims
+	jwt.RegisteredClaims
 	UserID string `json:"user_id"`
 }
 
@@ -48,7 +48,7 @@ func verify(value, secret string) (string, bool) {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return []byte(secret), nil
-	})
+	}, jwt.WithIssuedAt())
 
 	if err != nil || !token.Valid {
 		return "", false
