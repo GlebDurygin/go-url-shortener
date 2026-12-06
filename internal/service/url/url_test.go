@@ -55,7 +55,7 @@ func TestURLServiceDeleteAll(t *testing.T) {
 	}
 }
 
-func TestURLServiceFindByUserID(t *testing.T) {
+func TestURLServiceFindActiveByUserID(t *testing.T) {
 	storage := inmemory.NewURLInMemoryStorage()
 	id, err := storage.Save(t.Context(), "https://practicum.yandex.ru/", "user")
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestURLServiceFindByUserID(t *testing.T) {
 	require.NoError(t, storage.DeleteAll(t.Context(), []string{deletedID}, "user"))
 	service := NewURLService(storage, zap.NewNop())
 
-	actual, err := service.FindByUserID(t.Context(), "user")
+	actual, err := service.FindActiveByUserID(t.Context(), "user")
 
 	require.NoError(t, err)
 	assert.Equal(t, []model.URLModel{
@@ -127,4 +127,15 @@ func (s *deletionContextRepository) DeleteAll(ctx context.Context, _ []string, _
 	s.contexts <- ctx
 	<-s.release
 	return ctx.Err()
+}
+
+func TestURLServiceRejectsEmptyUserID(t *testing.T) {
+	service := NewURLService(nil, zap.NewNop())
+	id, err := service.Save(t.Context(), "https://example.com", "")
+	require.ErrorIs(t, err, model.ErrEmptyUserID)
+	require.Empty(t, id)
+
+	ids, err := service.SaveAll(t.Context(), []string{"https://example.com"}, "")
+	require.ErrorIs(t, err, model.ErrEmptyUserID)
+	require.Empty(t, ids)
 }

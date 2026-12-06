@@ -18,7 +18,7 @@ type URLService interface {
 	Save(ctx context.Context, url, userID string) (string, error)
 	FindByID(ctx context.Context, id string) (model.URLModel, error)
 	SaveAll(ctx context.Context, urls []string, userID string) ([]string, error)
-	FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
+	FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
 	DeleteAll(ctx context.Context, shortURLs []string, userID string)
 }
 
@@ -32,6 +32,9 @@ func NewURLService(repository repository.URLRepository, logger *zap.Logger) *URL
 }
 
 func (s *URLServiceImpl) Save(ctx context.Context, url, userID string) (string, error) {
+	if userID == "" {
+		return "", model.ErrEmptyUserID
+	}
 	return s.repository.Save(ctx, url, userID)
 }
 
@@ -40,22 +43,14 @@ func (s *URLServiceImpl) FindByID(ctx context.Context, id string) (model.URLMode
 }
 
 func (s *URLServiceImpl) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
+	if userID == "" {
+		return nil, model.ErrEmptyUserID
+	}
 	return s.repository.SaveAll(ctx, urls, userID)
 }
 
-func (s *URLServiceImpl) FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
-	urls, err := s.repository.FindByUserID(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	activeURLs := make([]model.URLModel, 0, len(urls))
-	for _, url := range urls {
-		if !url.Deleted {
-			activeURLs = append(activeURLs, url)
-		}
-	}
-	return activeURLs, nil
+func (s *URLServiceImpl) FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
+	return s.repository.FindActiveByUserID(ctx, userID)
 }
 
 func (s *URLServiceImpl) DeleteAll(ctx context.Context, shortURLs []string, userID string) {

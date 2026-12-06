@@ -36,6 +36,10 @@ func (s *Shortener) CreateShortenURL(c *gin.Context) {
 	}
 
 	id, err := s.service.Save(c.Request.Context(), body, auth.GetUserID(c))
+	if errors.Is(err, model.ErrEmptyUserID) {
+		c.String(http.StatusBadRequest, "%s", err.Error())
+		return
+	}
 	if errors.Is(err, model.ErrConflict) {
 		c.Data(http.StatusConflict, "text/plain", []byte(s.baseURL+"/"+id))
 		return
@@ -55,6 +59,10 @@ func (s *Shortener) CreateShortenURLJson(c *gin.Context) {
 	}
 
 	id, err := s.service.Save(c.Request.Context(), body, auth.GetUserID(c))
+	if errors.Is(err, model.ErrEmptyUserID) {
+		c.String(http.StatusBadRequest, "%s", err.Error())
+		return
+	}
 	if errors.Is(err, model.ErrConflict) {
 		s.writeJSON(c, http.StatusConflict, dto.CreateURLResponse{Result: s.baseURL + "/" + id})
 		return
@@ -78,6 +86,10 @@ func (s *Shortener) CreateShortenURLBatch(c *gin.Context) {
 		urls[i] = item.OriginalURL
 	}
 	ids, err := s.service.SaveAll(c.Request.Context(), urls, auth.GetUserID(c))
+	if errors.Is(err, model.ErrEmptyUserID) {
+		c.String(http.StatusBadRequest, "%s", err.Error())
+		return
+	}
 	if err != nil && !errors.Is(err, model.ErrConflict) {
 		c.String(http.StatusInternalServerError, "%s", err.Error())
 		return
@@ -127,7 +139,7 @@ func (s *Shortener) GetUserURLs(c *gin.Context) {
 		return
 	}
 
-	urls, err := s.service.FindByUserID(c.Request.Context(), userID)
+	urls, err := s.service.FindActiveByUserID(c.Request.Context(), userID)
 	if err != nil {
 		c.String(http.StatusInternalServerError, "%s", err.Error())
 		return

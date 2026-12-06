@@ -132,7 +132,7 @@ func (m *URLFileStorage) SaveAll(ctx context.Context, urls []string, userID stri
 	return ids, nil
 }
 
-func (m *URLFileStorage) FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
+func (m *URLFileStorage) FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
 	m.mutex.RLock()
 	defer m.mutex.RUnlock()
 
@@ -142,7 +142,7 @@ func (m *URLFileStorage) FindByUserID(ctx context.Context, userID string) ([]mod
 
 	urls := make([]model.URLModel, 0)
 	for _, url := range m.urls {
-		if userID != "" && url.UserID == userID {
+		if userID != "" && url.UserID == userID && !url.Deleted {
 			urls = append(urls, url)
 		}
 	}

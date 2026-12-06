@@ -30,7 +30,7 @@ func TestURLFileStorageSaveAndFindById(t *testing.T) {
 	storage, err = NewURLFileStorage(path)
 	require.NoError(t, err)
 
-	urls, err := storage.FindByUserID(t.Context(), "user")
+	urls, err := storage.FindActiveByUserID(t.Context(), "user")
 	require.NoError(t, err)
 	assert.Equal(t, []model.URLModel{{ShortURL: id, OriginalURL: url, UserID: "user"}}, urls)
 }
@@ -194,4 +194,25 @@ func TestURLFileStorageDeleteAll(t *testing.T) {
 	actual, err = storage.FindByID(t.Context(), otherID)
 	require.NoError(t, err)
 	assert.False(t, actual.Deleted)
+}
+
+func TestFileStorageFindActiveByUserID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "urls.json")
+	storage, err := NewURLFileStorage(path)
+	require.NoError(t, err)
+	ids, err := storage.SaveAll(t.Context(), []string{"https://example.com/active", "https://example.com/deleted"}, "owner")
+	require.NoError(t, err)
+	_, err = storage.Save(t.Context(), "https://example.com/other", "other")
+	require.NoError(t, err)
+	require.NoError(t, storage.DeleteAll(t.Context(), []string{ids[1]}, "owner"))
+	storage, err = NewURLFileStorage(path)
+	require.NoError(t, err)
+	urls, err := storage.FindActiveByUserID(t.Context(), "owner")
+	require.NoError(t, err)
+	require.Equal(t, []model.URLModel{{ShortURL: ids[0], OriginalURL: "https://example.com/active", UserID: "owner"}}, urls)
+
+	require.NoError(t, storage.DeleteAll(t.Context(), []string{ids[0]}, "owner"))
+	urls, err = storage.FindActiveByUserID(t.Context(), "owner")
+	require.NoError(t, err)
+	require.Empty(t, urls)
 }

@@ -13,7 +13,7 @@ type URLRepository interface {
 
 	SaveAll(ctx context.Context, urls []string, userID string) ([]string, error)
 
-	FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
+	FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error)
 
 	DeleteAll(ctx context.Context, shortURLs []string, userID string) error
 }

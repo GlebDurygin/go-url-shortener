@@ -43,6 +43,7 @@ func (s *URLPostgresStorage) FindByID(ctx context.Context, id string) (model.URL
 }
 
 func (s *URLPostgresStorage) SaveAll(ctx context.Context, urls []string, userID string) ([]string, error) {
+
 	ids := make([]string, 0, len(urls))
 	if len(urls) == 0 {
 		return ids, nil
@@ -76,11 +77,11 @@ func (s *URLPostgresStorage) SaveAll(ctx context.Context, urls []string, userID 
 	return ids, batchError
 }
 
-func (s *URLPostgresStorage) FindByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
+func (s *URLPostgresStorage) FindActiveByUserID(ctx context.Context, userID string) ([]model.URLModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	rows, err := s.database.QueryContext(ctx, "SELECT short_url, original_url, user_id, deleted FROM urls WHERE user_id = $1 AND user_id <> ''", userID)
+	rows, err := s.database.QueryContext(ctx, "SELECT short_url, original_url, user_id, deleted FROM urls WHERE user_id = $1 AND deleted = FALSE", userID)
 	if err != nil {
 		return nil, fmt.Errorf("find user URLs: %w", err)
 	}
