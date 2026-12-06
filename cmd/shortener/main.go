@@ -44,6 +44,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("parse config: %w", err)
 	}
+	if os.Getenv("AUTH_SECRET") == "" {
+		logger.Log.Warn("AUTH_SECRET is not set; without -s, auth cookies become invalid after restart")
+	}
 
 	database, err := newDatabase(cfg.DatabaseDSN)
 	if err != nil {

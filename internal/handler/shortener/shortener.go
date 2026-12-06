@@ -17,11 +17,11 @@ import (
 )
 
 type Shortener struct {
-	service *service.URLService
+	service service.URLService
 	baseURL string
 }
 
-func NewShortener(baseURL string, urlService *service.URLService) *Shortener {
+func NewShortener(baseURL string, urlService service.URLService) *Shortener {
 	return &Shortener{
 		service: urlService,
 		baseURL: baseURL,

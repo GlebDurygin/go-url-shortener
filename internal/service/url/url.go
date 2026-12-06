@@ -13,27 +13,35 @@ import (
 
 const deleteBatchSize = 10
 
-type URLService struct {
+type URLService interface {
+	Save(url, userID string) (string, error)
+	FindByID(id string) (model.URLModel, error)
+	SaveAll(urls []string, userID string) ([]string, error)
+	FindByUserID(userID string) ([]model.URLModel, error)
+	DeleteAll(shortURLs []string, userID string)
+}
+
+type URLServiceImpl struct {
 	repository repository.URLRepository
 }
 
-func NewURLService(repository repository.URLRepository) *URLService {
-	return &URLService{repository: repository}
+func NewURLService(repository repository.URLRepository) *URLServiceImpl {
+	return &URLServiceImpl{repository: repository}
 }
 
-func (s *URLService) Save(url, userID string) (string, error) {
+func (s *URLServiceImpl) Save(url, userID string) (string, error) {
 	return s.repository.Save(url, userID)
 }
 
-func (s *URLService) FindByID(id string) (model.URLModel, error) {
+func (s *URLServiceImpl) FindByID(id string) (model.URLModel, error) {
 	return s.repository.FindByID(id)
 }
 
-func (s *URLService) SaveAll(urls []string, userID string) ([]string, error) {
+func (s *URLServiceImpl) SaveAll(urls []string, userID string) ([]string, error) {
 	return s.repository.SaveAll(urls, userID)
 }
 
-func (s *URLService) FindByUserID(userID string) ([]model.URLModel, error) {
+func (s *URLServiceImpl) FindByUserID(userID string) ([]model.URLModel, error) {
 	urls, err := s.repository.FindByUserID(userID)
 	if err != nil {
 		return nil, err
@@ -48,7 +56,7 @@ func (s *URLService) FindByUserID(userID string) ([]model.URLModel, error) {
 	return activeURLs, nil
 }
 
-func (s *URLService) DeleteAll(shortURLs []string, userID string) {
+func (s *URLServiceImpl) DeleteAll(shortURLs []string, userID string) {
 	shortURLs = slices.Clone(shortURLs)
 
 	go func() {
@@ -58,7 +66,7 @@ func (s *URLService) DeleteAll(shortURLs []string, userID string) {
 	}()
 }
 
-func (s *URLService) deleteAll(shortURLs []string, userID string) error {
+func (s *URLServiceImpl) deleteAll(shortURLs []string, userID string) error {
 	uniqueURLs := shortURLs[:0]
 	uniqueURLSet := make(map[string]struct{}, len(shortURLs))
 	for _, shortURL := range shortURLs {
@@ -72,7 +80,7 @@ func (s *URLService) deleteAll(shortURLs []string, userID string) error {
 	return s.deleteBatches(uniqueURLs, userID)
 }
 
-func (s *URLService) deleteBatches(shortURLs []string, userID string) error {
+func (s *URLServiceImpl) deleteBatches(shortURLs []string, userID string) error {
 	results := make(chan error)
 	var wg sync.WaitGroup
 	for batch := range slices.Chunk(shortURLs, deleteBatchSize) {
