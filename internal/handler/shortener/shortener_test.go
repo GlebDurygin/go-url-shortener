@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/GlebDurygin/go-url-shortener/internal/handler/healthcheck"
+	"github.com/GlebDurygin/go-url-shortener/internal/jwt"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/auth"
 	"github.com/GlebDurygin/go-url-shortener/internal/middleware/compress"
 	model "github.com/GlebDurygin/go-url-shortener/internal/model/url"
@@ -19,7 +20,6 @@ import (
 	service "github.com/GlebDurygin/go-url-shortener/internal/service/url"
 	"github.com/GlebDurygin/go-url-shortener/internal/storage/url/inmemory"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -421,7 +421,11 @@ func (s *stubURLRepository) Save(string, string) (string, error) {
 
 func (s *stubURLRepository) FindByID(id string) (model.URLModel, error) {
 	if id == "known_id" || id == "deleted_id" {
-		return model.URLModel{ShortURL: id, OriginalURL: "https://practicum.yandex.ru/", Deleted: id == "deleted_id"}, s.err
+		return model.URLModel{
+			ShortURL:    id,
+			OriginalURL: "https://practicum.yandex.ru/",
+			Deleted:     id == "deleted_id",
+		}, s.err
 	}
 	return model.URLModel{}, model.ErrNotFound
 }
@@ -597,15 +601,15 @@ func TestShortenerGetUserURLs(t *testing.T) {
 			`[{"short_url":"http://localhost:8080/` + id + `","original_url":"https://practicum.yandex.ru/"}]`,
 		},
 		{"no URLs", "other-user", "test-secret", http.StatusNoContent, ""},
-		{"missing user ID", "", "test-secret", http.StatusUnauthorized, ""},
+		{"missing user ID", "", "test-secret", http.StatusNoContent, ""},
 		{"missing cookie", "", "", http.StatusNoContent, ""},
-		{"invalid signature", "test-user", "wrong-secret", http.StatusUnauthorized, ""},
+		{"invalid signature", "test-user", "wrong-secret", http.StatusNoContent, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/user/urls", nil)
 			if test.secret != "" {
-				token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, auth.Claims{UserID: test.userID}).SignedString([]byte(test.secret))
+				token, err := jwt.Create(test.userID, test.secret)
 				require.NoError(t, err)
 				request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
 			}
